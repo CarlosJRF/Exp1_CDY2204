@@ -11,14 +11,19 @@ al crear un evento se genera su ticket PDF y se guarda en un bucket S3; el PDF s
 Objetivo: tener un microservicio funcional y estable sobre el cual practicar, en desarrollos futuros,
 **API Gateway** e **IDaaS** (proveedor de identidad). Esos componentes **no** forman parte de Exp2.
 
-Repositorio: https://github.com/CarlosJRF/Exp1_CDY2204 — se trabaja y se hace push solo en la rama **`Exp2`**.
+Repositorio: https://github.com/CarlosJRF/Exp1_CDY2204. Las features nuevas se desarrollan, prueban y validan
+en **`development`** y luego se fusionan en **`Exp2`**, que es la única rama que despliega.
 `main` conserva la versión Exp1 y no se modifica.
+
+**Constitución SDD**: `.specify/memory/constitution.md` prevalece sobre este archivo; ante un conflicto,
+avisar al usuario antes de actuar.
 
 ## Alcance
 
 - CRUD de eventos + descarga del ticket PDF. **No agregar otros endpoints** ni funcionalidades
   (sin compras, tickets por usuario, estadísticas, EFS, login, Swagger, LocalStack/MinIO ni microservicios extra).
-- La seguridad (autenticación/autorización) se resolverá después con API Gateway + IDaaS, no en el código del servicio.
+- Seguridad: **Spring Security como OAuth2 Resource Server** que valida los JWT emitidos por el IDaaS, con API Gateway
+  delante del servicio. Se incorpora mediante una feature SDD (aún no está en el código).
 
 ## Decisiones tomadas con el usuario
 
@@ -34,7 +39,7 @@ Repositorio: https://github.com/CarlosJRF/Exp1_CDY2204 — se trabaja y se hace 
 | Bucket | Ya existe; se pasa por el secret `S3_BUCKET`. |
 | BD en la EC2 | El workflow ejecuta `docker compose down -v` en **cada** deploy: la BD queda vacía tras desplegar (aceptado; los PDF antiguos quedan en S3). |
 | Formato PDF | Apache PDFBox. |
-| Git | Rama `Exp2`; Claude hace commit y `git push origin Exp2`. |
+| Git | Desarrollo en `development`; merge a `Exp2` solo tras validar. Claude hace commit y push. |
 
 ## Endpoints
 
