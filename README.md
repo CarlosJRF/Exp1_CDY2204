@@ -32,9 +32,14 @@ La API queda en `http://localhost:8080`.
 
 - `postman_collection.json`: requests sueltos del CRUD y casos de error (`baseUrl` = `http://localhost:8080`).
 - `postman_collection_Exp2.json`: ciclo completo encadenado a través del API Gateway (`baseUrl` = `https://2mbsffui99.execute-api.us-east-1.amazonaws.com/DEV`, stage `DEV`, que reenvía a la EC2 `http://100.61.249.100:8080`).
-  Crear → listar → obtener → descargar PDF → actualizar → descargar PDF actualizado → eliminar → 404.
+  POST sin token (401) → crear → listar → obtener → descargar PDF → actualizar → descargar PDF actualizado → eliminar → 404.
   Valida el PDF (`Content-Type`, `Content-Disposition`, firma `%PDF`, que cambie tras el PUT).
-  Ejecutar con *Run collection* o `postman collection run postman_collection_Exp2.json`.
+  - **Autenticación**: el `POST` está protegido en el API Gateway con un JWT Authorizer de Azure (IDaaS).
+    La colección usa OAuth 2.0 *Client Credentials* (variables `tokenUrl`, `clientId`, `scope`); un pre-request
+    obtiene el token y lo reutiliza hasta que expira.
+  - El **Client Secret no se versiona**: va en `postman_env_Exp2.local.json` (ignorado por git), con la variable
+    `clientSecret`. Importarlo en Postman y seleccionarlo como environment.
+  Ejecutar con *Run collection* o `postman collection run postman_collection_Exp2.json -e postman_env_Exp2.local.json`.
 
 ## Despliegue
 
