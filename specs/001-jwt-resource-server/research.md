@@ -108,3 +108,15 @@ Fase 0 del plan. Hallazgos verificados contra Maven Central, el código fuente d
   recibe la misma auth OAuth2 + pre-request y usa el mismo environment local `postman_env_Exp2.local.json`.
   Se añade a Exp2 un paso que verifica 401 sin token en una ruta GET (además del POST ya existente).
 - **Rationale**: FR-011; reutiliza el mecanismo ya validado y mantiene el secret fuera de git.
+
+## R9. Endpoint público de metadata del recurso (hallazgo en la EC2)
+
+- **Hallazgo** (2026-11-30, validación en la EC2): Spring Security 7.1.2 registra siempre
+  `OAuth2ProtectedResourceMetadataFilter`, que responde **sin autenticación** en
+  `GET /.well-known/oauth-protected-resource` (RFC 9728). La DSL no ofrece `disable()` y la clase es `final`.
+  Contradice el supuesto de la spec "ninguna ruta pública queda abierta".
+- **Decision** (usuario, opción A): quitar el filtro de la cadena ya construida en `SecurityConfig`
+  (`getFilters().removeIf(...)`); el endpoint pasa a exigir token (401). Test: `AccesoSinTokenTest.metadataDelRecursoNoEsPublica`.
+- **Limitación conocida**: `BearerTokenAuthenticationEntryPoint` sigue agregando `resource_metadata="..."` a la
+  cabecera `WWW-Authenticate` de los 401 (no hay forma de omitirlo sin un entry point propio). Solo anuncia una URL
+  que ahora responde 401; no expone datos.

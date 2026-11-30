@@ -75,4 +75,10 @@ class AccesoSinTokenTest extends JwtTestSupport {
     void rutaInexistenteSinToken() throws Exception {
         esperar401(get("/no-existe"));
     }
+
+    @Test
+    void metadataDelRecursoNoEsPublica() throws Exception {
+        // Spring Security 7 publica este endpoint (RFC 9728) por defecto; SecurityConfig lo quita
+        esperar401(get("/.well-known/oauth-protected-resource"));
+    }
 }

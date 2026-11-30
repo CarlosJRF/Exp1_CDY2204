@@ -6,6 +6,8 @@ import org.springframework.context.annotation.Configuration;
 import org.springframework.security.config.Customizer;
 import org.springframework.security.config.annotation.web.builders.HttpSecurity;
 import org.springframework.security.config.http.SessionCreationPolicy;
+import org.springframework.security.oauth2.server.resource.web.OAuth2ProtectedResourceMetadataFilter;
+import org.springframework.security.web.DefaultSecurityFilterChain;
 import org.springframework.security.web.SecurityFilterChain;
 
 @Configuration
@@ -26,6 +28,10 @@ public class SecurityConfig {
                 // API sin navegador: sin sesión ni CSRF
                 .sessionManagement(s -> s.sessionCreationPolicy(SessionCreationPolicy.STATELESS))
                 .csrf(c -> c.disable());
-        return http.build();
+        DefaultSecurityFilterChain cadena = http.build();
+        // Spring Security 7 publica sin autenticación /.well-known/oauth-protected-resource y no ofrece cómo
+        // desactivarlo: se quita su filtro para que ninguna ruta quede pública
+        cadena.getFilters().removeIf(f -> f instanceof OAuth2ProtectedResourceMetadataFilter);
+        return cadena;
     }
 }

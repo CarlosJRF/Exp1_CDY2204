@@ -178,9 +178,13 @@ la EC2 contiene `JWT_ISSUER_URI` y `JWT_AUDIENCE`.
 - [X] T019 Verificar que no hay secretos versionados (SC-004): ejecutar el `git grep` del quickstart §4 y
   confirmar que `postman_env_Exp2.local.json` sigue ignorado (`git check-ignore`).
 - [X] T020 Commit y push a `development` con mensaje en español y la línea de coautoría.
-- [ ] T021 **Solo con aprobación explícita del usuario**: merge de `development` en `Exp2`, push, seguir el
+- [X] T021 **Solo con aprobación explícita del usuario**: merge de `development` en `Exp2`, push, seguir el
   workflow de despliegue y ejecutar quickstart §3 (6 rutas directas a la EC2 sin token → 401, SC-001;
   `postman_collection_Exp2.json` por el API Gateway sin fallos, SC-002). Reportar resultados.
+- [X] T022 [US1] (Hallazgo en la EC2, research R9) Agregar `metadataDelRecursoNoEsPublica` en
+  `src/test/java/cl/duoc/eventos/security/AccesoSinTokenTest.java` (`GET /.well-known/oauth-protected-resource`
+  sin token → 401) y quitar `OAuth2ProtectedResourceMetadataFilter` de la cadena en
+  `src/main/java/cl/duoc/eventos/config/SecurityConfig.java`. Suite completa: 24 tests OK.
 
 ---
 
