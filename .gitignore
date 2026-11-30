@@ -42,3 +42,6 @@ efs/
 
 ### Plan de trabajo local (no se sube) ###
 PLAN_Exp2.md
+
+### Environment Postman con el Client Secret de Azure (no se sube) ###
+postman_env_Exp2.local.json

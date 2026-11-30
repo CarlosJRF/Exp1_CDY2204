@@ -23,6 +23,9 @@ services:
       DB_PASSWORD: ${DB_PASSWORD:-postgres}
       S3_BUCKET: ${S3_BUCKET:-}
       AWS_REGION: ${AWS_REGION:-us-east-1}
+      # Seguridad (JWT del IDaaS): ":-" usa el default si la variable viene vacia; Spring no arranca con un emisor vacio
+      JWT_ISSUER_URI: ${JWT_ISSUER_URI:-https://login.microsoftonline.com/148bf1e2-8f3d-4711-827a-a9e38d974d65/v2.0}
+      JWT_AUDIENCE: ${JWT_AUDIENCE:-4136d298-a33e-4e61-b0e7-56bdff1ba567}
       # Solo para pruebas locales con credenciales del Learner Lab; en la EC2 quedan vacias y se usa el rol
       AWS_ACCESS_KEY_ID: ${AWS_ACCESS_KEY_ID:-}
       AWS_SECRET_ACCESS_KEY: ${AWS_SECRET_ACCESS_KEY:-}

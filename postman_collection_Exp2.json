@@ -1,10 +1,89 @@
 {
   "info": {
     "name": "Eventos API - Exp2 (ciclo completo)",
-    "description": "Ciclo completo encadenado del CRUD de eventos con validación del ticket PDF en S3. Ejecutar en orden con el Collection Runner (Run collection). Al terminar el evento creado queda eliminado.",
+    "description": "Ciclo completo encadenado del CRUD de eventos con validación del ticket PDF en S3. Ejecutar en orden con el Collection Runner (Run collection). Al terminar el evento creado queda eliminado. baseUrl apunta al API Gateway (HTTP API, stage DEV), que reenvía a la EC2 (http://100.61.249.100:8080).\n\nAutenticación: OAuth 2.0 Client Credentials contra Azure (IDaaS). El pre-request de la colección obtiene el token automáticamente y lo reutiliza hasta que expira. El Client Secret NO se guarda en la colección: importar el environment local postman_env_Exp2.local.json (ignorado por git) o definir la variable clientSecret a mano. CLI: postman collection run postman_collection_Exp2.json -e postman_env_Exp2.local.json",
     "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
   },
   "item": [
+    {
+      "name": "00 Crear evento sin token (401)",
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test(\"Status 401\", () => pm.response.to.have.status(401));",
+              "pm.test(\"Rechazado por el gateway\", () => pm.expect(pm.response.json().message).to.eql(\"Unauthorized\"));"
+            ]
+          }
+        }
+      ],
+      "request": {
+        "method": "POST",
+        "header": [
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          }
+        ],
+        "url": {
+          "raw": "{{baseUrl}}/api/eventos",
+          "host": [
+            "{{baseUrl}}"
+          ],
+          "path": [
+            "api",
+            "eventos"
+          ]
+        },
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"nombre\": \"Concierto Rock\",\n  \"fecha\": \"2026-12-15\",\n  \"precio\": 25000\n}",
+          "options": {
+            "raw": {
+              "language": "json"
+            }
+          }
+        },
+        "description": "POST sin header Authorization: el JWT Authorizer del API Gateway responde 401 y no crea el evento.",
+        "auth": {
+          "type": "noauth"
+        }
+      }
+    },
+    {
+      "name": "00b Listar eventos sin token (401)",
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test(\"Status 401\", () => pm.response.to.have.status(401));"
+            ]
+          }
+        }
+      ],
+      "request": {
+        "auth": {
+          "type": "noauth"
+        },
+        "method": "GET",
+        "header": [],
+        "url": {
+          "raw": "{{baseUrl}}/api/eventos",
+          "host": [
+            "{{baseUrl}}"
+          ],
+          "path": [
+            "api",
+            "eventos"
+          ]
+        },
+        "description": "GET sin header Authorization: debe responder 401 (API Gateway y, en acceso directo, Spring Security)."
+      }
+    },
     {
       "name": "01 Crear evento",
       "event": [
@@ -47,7 +126,7 @@
             }
           }
         },
-        "description": "Crea el evento, genera su ticket PDF y lo sube a S3 (evento{id}/ticket.pdf). Guarda el id en eventoId."
+        "description": "Crea el evento, genera su ticket PDF y lo sube a S3 (evento{id}/ticket.pdf). Guarda el id en eventoId. Requiere JWT de Azure (lo agrega la autenticación de la colección)."
       }
     },
     {
@@ -328,7 +407,7 @@
   "variable": [
     {
       "key": "baseUrl",
-      "value": "http://100.61.249.100:8080"
+      "value": "https://2mbsffui99.execute-api.us-east-1.amazonaws.com/DEV"
     },
     {
       "key": "eventoId",
@@ -341,6 +420,118 @@
     {
       "key": "pdfV2",
       "value": ""
+    },
+    {
+      "key": "tokenUrl",
+      "value": "https://login.microsoftonline.com/common/oauth2/v2.0/token"
+    },
+    {
+      "key": "clientId",
+      "value": "4136d298-a33e-4e61-b0e7-56bdff1ba567"
+    },
+    {
+      "key": "scope",
+      "value": "https://Duoc9b.onmicrosoft.com/4136d298-a33e-4e61-b0e7-56bdff1ba567/.default"
+    },
+    {
+      "key": "clientSecret",
+      "value": ""
+    },
+    {
+      "key": "accessToken",
+      "value": ""
+    },
+    {
+      "key": "tokenExpira",
+      "value": ""
+    }
+  ],
+  "auth": {
+    "type": "oauth2",
+    "oauth2": [
+      {
+        "key": "grant_type",
+        "value": "client_credentials",
+        "type": "string"
+      },
+      {
+        "key": "accessTokenUrl",
+        "value": "{{tokenUrl}}",
+        "type": "string"
+      },
+      {
+        "key": "clientId",
+        "value": "{{clientId}}",
+        "type": "string"
+      },
+      {
+        "key": "clientSecret",
+        "value": "{{clientSecret}}",
+        "type": "string"
+      },
+      {
+        "key": "scope",
+        "value": "{{scope}}",
+        "type": "string"
+      },
+      {
+        "key": "client_authentication",
+        "value": "body",
+        "type": "string"
+      },
+      {
+        "key": "tokenName",
+        "value": "Azure Eventos",
+        "type": "string"
+      },
+      {
+        "key": "accessToken",
+        "value": "{{accessToken}}",
+        "type": "string"
+      },
+      {
+        "key": "headerPrefix",
+        "value": "Bearer",
+        "type": "string"
+      },
+      {
+        "key": "addTokenTo",
+        "value": "header",
+        "type": "string"
+      }
+    ]
+  },
+  "event": [
+    {
+      "listen": "prerequest",
+      "script": {
+        "type": "text/javascript",
+        "exec": [
+          "// Obtiene un access token de Azure (client credentials) y lo reutiliza hasta que expira",
+          "const expira = Number(pm.collectionVariables.get(\"tokenExpira\") || 0);",
+          "if (pm.collectionVariables.get(\"accessToken\") && Date.now() < expira) return;",
+          "if (!pm.variables.get(\"clientSecret\")) {",
+          "  console.warn(\"Falta la variable clientSecret: importa postman_env_Exp2.local.json\");",
+          "  return;",
+          "}",
+          "pm.sendRequest({",
+          "  url: pm.variables.get(\"tokenUrl\"),",
+          "  method: \"POST\",",
+          "  header: { \"Content-Type\": \"application/x-www-form-urlencoded\" },",
+          "  body: { mode: \"urlencoded\", urlencoded: [",
+          "    { key: \"grant_type\", value: \"client_credentials\" },",
+          "    { key: \"client_id\", value: pm.variables.get(\"clientId\") },",
+          "    { key: \"client_secret\", value: pm.variables.get(\"clientSecret\") },",
+          "    { key: \"scope\", value: pm.variables.get(\"scope\") }",
+          "  ]}",
+          "}, (err, res) => {",
+          "  if (err || res.code !== 200) { console.error(\"Error al obtener token\", err || res.text()); return; }",
+          "  const t = res.json();",
+          "  pm.collectionVariables.set(\"accessToken\", t.access_token);",
+          "  pm.collectionVariables.set(\"tokenExpira\", Date.now() + (t.expires_in - 60) * 1000);",
+          "});"
+        ]
+      }
     }
   ]
 }
