@@ -65,6 +65,7 @@ Todas las rutas responden además **401** sin token o con un token inválido (`W
 - `config/S3Config`: bean `S3Client` con la región de `AWS_REGION`, sin llaves en el código.
 - `config/SecurityConfig`: `SecurityFilterChain` stateless, sin CSRF, toda ruta autenticada con JWT; permite el dispatch
   `ERROR` para conservar los cuerpos 400/404/502. El `JwtDecoder` lo crea el auto-config desde `issuer-uri` + `audiences`.
+  Quita el `OAuth2ProtectedResourceMetadataFilter` (Spring Security 7 publicaba sin auth `/.well-known/oauth-protected-resource`).
 - Tests (`src/test/java/cl/duoc/eventos/security/`): `@WebMvcTest` con JWKS local (`JwtTestSupport`) y una clase por
   historia (`AccesoSinTokenTest`, `TokenValidoTest`, `TokenAjenoTest`). `./mvnw test`, sin Azure, BD ni S3.
 - `service/TicketPdfService`: genera el PDF en memoria y hace put/get/delete en S3. **Única clase que toca S3.**
