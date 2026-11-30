@@ -1,7 +1,7 @@
 {
   "info": {
     "name": "Eventos API - Exp2 (ciclo completo)",
-    "description": "Ciclo completo encadenado del CRUD de eventos con validación del ticket PDF en S3. Ejecutar en orden con el Collection Runner (Run collection). Al terminar el evento creado queda eliminado.",
+    "description": "Ciclo completo encadenado del CRUD de eventos con validación del ticket PDF en S3. Ejecutar en orden con el Collection Runner (Run collection). Al terminar el evento creado queda eliminado. baseUrl apunta al API Gateway (HTTP API, stage DEV), que reenvía a la EC2 (http://100.61.249.100:8080).",
     "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
   },
   "item": [
@@ -328,7 +328,7 @@
   "variable": [
     {
       "key": "baseUrl",
-      "value": "http://100.61.249.100:8080"
+      "value": "https://2mbsffui99.execute-api.us-east-1.amazonaws.com/DEV"
     },
     {
       "key": "eventoId",

@@ -31,7 +31,7 @@ La API queda en `http://localhost:8080`.
 ## Pruebas con Postman
 
 - `postman_collection.json`: requests sueltos del CRUD y casos de error (`baseUrl` = `http://localhost:8080`).
-- `postman_collection_Exp2.json`: ciclo completo encadenado contra la EC2 (`baseUrl` = `http://100.61.249.100:8080`).
+- `postman_collection_Exp2.json`: ciclo completo encadenado a través del API Gateway (`baseUrl` = `https://2mbsffui99.execute-api.us-east-1.amazonaws.com/DEV`, stage `DEV`, que reenvía a la EC2 `http://100.61.249.100:8080`).
   Crear → listar → obtener → descargar PDF → actualizar → descargar PDF actualizado → eliminar → 404.
   Valida el PDF (`Content-Type`, `Content-Disposition`, firma `%PDF`, que cambie tras el PUT).
   Ejecutar con *Run collection* o `postman collection run postman_collection_Exp2.json`.
