@@ -25,7 +25,7 @@ grant_type=client_credentials&client_id=<clientId>&client_secret=<secret>&scope=
 | Sin cabecera `Authorization` o esquema distinto de `Bearer` | 401 | `WWW-Authenticate: Bearer` | vacío |
 | Token mal formado, firma inválida, expirado, otro `iss` u otra `aud` | 401 | `WWW-Authenticate: Bearer error="invalid_token", error_description="..."` | vacío |
 | Ruta inexistente sin token | 401 | `WWW-Authenticate: Bearer` | vacío |
-| IDaaS no disponible para verificar | 5xx (ver research R5) | — | — |
+| IDaaS no disponible para verificar | 500 (research R5, opción A) | — | — |
 | Token válido | el código del endpoint (200/201/204/400/404/502) | — | igual que hoy |
 
 ## Delante del servicio: API Gateway

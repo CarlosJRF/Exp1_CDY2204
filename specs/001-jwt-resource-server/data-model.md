@@ -15,7 +15,7 @@ Esta feature **no modifica** la entidad `Evento` ni la base de datos. Los elemen
 | `scp` / `roles` | No se evalúan (fuera de alcance) | — |
 
 Estados de una petición: `sin token` → 401 · `token inválido` (cualquier regla falla) → 401 ·
-`IDaaS no disponible` → rechazo (ver research R5) · `token válido` → la petición sigue al controlador sin cambios.
+`IDaaS no disponible` → 500 (research R5, opción A) · `token válido` → la petición sigue al controlador sin cambios.
 
 ## Configuración de confianza
 

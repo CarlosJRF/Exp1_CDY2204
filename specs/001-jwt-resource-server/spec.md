@@ -113,8 +113,9 @@ ser rechazados (401); restaurar el valor y comprobar que vuelven a aceptarse.
 
 - **Cabecera con esquema distinto** (`Authorization: Basic ...`) o `Bearer` sin token → 401.
 - **Token válido para el gateway pero llamada directa a la EC2** → se acepta (mismo emisor y audiencia).
-- **IDaaS no disponible** al obtener las claves públicas de verificación → la petición se rechaza (401); nunca
-  se acepta un token que no pudo verificarse.
+- **IDaaS no disponible** al obtener las claves públicas de verificación → la petición se rechaza con un error
+  del servidor (500, comportamiento por defecto del framework); nunca se acepta un token que no pudo verificarse.
+  (Decidido por el usuario el 2026-11-30: opción A de research R5.)
 - **Rotación de claves del IDaaS** → el servicio obtiene las claves nuevas sin reiniciarse.
 - **Petición sin token a una ruta inexistente** → 401 (no se revela qué rutas existen).
 - **Errores de negocio con token válido** (400/404/502) mantienen su formato y código actual.

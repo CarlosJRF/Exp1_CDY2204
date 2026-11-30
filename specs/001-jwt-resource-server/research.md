@@ -55,7 +55,7 @@ Fase 0 del plan. Hallazgos verificados contra Maven Central, el código fuente d
   mensaje estándar (p. ej. "Jwt expired at ..."), no expone trazas ni configuración. Cuerpo vacío.
 - **Alternatives considered**: entry point propio con cuerpo JSON (no lo pide la spec; principio I).
 
-## R5. IDaaS no disponible (edge case de la spec) — **DECISIÓN PENDIENTE DEL USUARIO**
+## R5. IDaaS no disponible (edge case de la spec) — **DECIDIDO: opción A**
 
 - **Hallazgo**: si el servicio no puede contactar al IDaaS (discovery o JWKS), Spring Security lanza una
   `AuthenticationServiceException`, que `BearerTokenAuthenticationFilter` **re-lanza** en vez de pasarla al
@@ -66,7 +66,7 @@ Fase 0 del plan. Hallazgos verificados contra Maven Central, el código fuente d
     servicio no pudo verificarlo.
   - **B**: forzar 401 configurando un `AuthenticationFailureHandler` en el filtro de bearer token
     (~10 líneas más en `SecurityConfig`).
-- Hasta que el usuario decida, el plan asume **A**.
+- **Decisión del usuario (2026-11-30)**: opción **A**. Se mantiene el 500 por defecto de Spring, sin código extra; la spec se ajustó.
 
 ## R6. Pruebas automatizadas sin el IDaaS real
 

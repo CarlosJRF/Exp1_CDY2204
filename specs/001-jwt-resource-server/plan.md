@@ -33,7 +33,7 @@ firmados con Nimbus JOSE (ya incluido en el starter)
 **Constraints**: sin secretos en código/imagen/repo; el servicio debe arrancar aunque Azure no responda
 (decoder perezoso); EC2 con ~1 GB de RAM (sin componentes adicionales)
 
-**Scale/Scope**: 6 rutas, 1 clase nueva de configuración, 1 clase de test, 2 variables de entorno
+**Scale/Scope**: 6 rutas, 1 clase nueva de configuración, 4 clases de test (base + 1 por historia), 2 variables de entorno
 
 ## Constitution Check
 
@@ -45,7 +45,7 @@ firmados con Nimbus JOSE (ya incluido en el starter)
 | II. Arquitectura en capas | `SecurityConfig` vive en `config/` junto a `S3Config`. Controller, services y repository no cambian. Inyección por constructor, sin Lombok, comentarios en español. | ✅ |
 | III. Consistencia BD/S3 | Sin cambios: el filtro rechaza antes de llegar al controlador, por lo que una petición rechazada no toca BD ni S3. | ✅ |
 | IV. Seguridad (Spring Security + IDaaS, sin secretos) | Implementa exactamente lo exigido: Spring Security como OAuth2 Resource Server. Solo se configuran emisor y audiencia (no secretos); el client secret nunca llega al servicio. | ✅ |
-| V. Comportamiento del asistente | Una decisión abierta (R5: código ante IDaaS caído) se presenta al usuario; no se asume en la spec. | ✅ (con decisión pendiente) |
+| V. Comportamiento del asistente | La decisión R5 (código ante IDaaS caído) se consultó al usuario: opción A. | ✅ |
 | Flujo `development → Exp2` | Implementación y validación en `development`; merge a `Exp2` solo tras quickstart pasos 1–2. | ✅ |
 | Documentación | README, CLAUDE.md y ambas colecciones Postman se actualizan (FR-011). | ✅ |
 
@@ -82,7 +82,10 @@ src/main/java/cl/duoc/eventos/
 src/main/resources/application.properties          # + issuer-uri y audiences desde JWT_ISSUER_URI / JWT_AUDIENCE
 src/test/java/cl/duoc/eventos/
 └── security/
-    └── SeguridadJwtTest.java                      # NUEVO: @WebMvcTest con JWKS local
+    ├── JwtTestSupport.java                        # NUEVO: base @WebMvcTest, JWKS local y helpers de tokens
+    ├── AccesoSinTokenTest.java                    # NUEVO: US1
+    ├── TokenValidoTest.java                       # NUEVO: US2
+    └── TokenAjenoTest.java                        # NUEVO: US3
 docker-compose.yml                                 # + JWT_ISSUER_URI / JWT_AUDIENCE con default
 .github/workflows/deploy.yml                       # + vars.JWT_ISSUER_URI / vars.JWT_AUDIENCE → .env
 postman_collection.json                            # + auth OAuth2 + pre-request (igual que Exp2)
@@ -116,8 +119,8 @@ default en compose, evitando que Spring reciba un emisor vacío y no arranque.
 
 ### Pruebas (research R6)
 
-`SeguridadJwtTest` (`@WebMvcTest(EventoController.class)`, `@Import(SecurityConfig.class)`,
-`@MockitoBean EventoService`):
+`JwtTestSupport` (`@WebMvcTest(EventoController.class)`, `@Import(SecurityConfig.class)`,
+`@MockitoBean EventoService`) como base, con una clase de test por historia (US1, US2, US3):
 
 | Caso | Esperado |
 |------|----------|
@@ -130,11 +133,10 @@ default en compose, evitando que Spring reciba un emisor vacío y no arranque.
 | Token válido, id inexistente (servicio lanza 404) | 404 con el cuerpo de error habitual (verifica dispatch `ERROR`) |
 | Token válido, POST con body inválido | 400 |
 
-## Decisión pendiente
+## Decisión tomada
 
-**R5 – IDaaS no disponible**: por defecto Spring responde **500** (nunca acepta el token); la spec dice 401.
-Recomendación: **opción A**, ajustar la spec a "rechazo con 5xx" sin código extra. Opción B: forzar 401 con un
-failure handler. El plan asume A hasta que el usuario decida.
+**R5 – IDaaS no disponible**: el usuario eligió la **opción A** (2026-11-30). Se mantiene el **500** por defecto
+de Spring (el token nunca se acepta), sin código extra. La spec se ajustó en consecuencia.
 
 ## Complexity Tracking
 
