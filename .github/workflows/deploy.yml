@@ -47,11 +47,14 @@ jobs:
           DOCKERHUB_USERNAME: ${{ secrets.DOCKERHUB_USERNAME }}
           DB_PASSWORD: ${{ secrets.DB_PASSWORD }}
           S3_BUCKET: ${{ secrets.S3_BUCKET }}
+          # Emisor y audiencia del JWT: GitHub Variables (no son secretos); si no existen, compose usa el default
+          JWT_ISSUER_URI: ${{ vars.JWT_ISSUER_URI }}
+          JWT_AUDIENCE: ${{ vars.JWT_AUDIENCE }}
         with:
           host: ${{ secrets.EC2_HOST }}
           username: ${{ secrets.EC2_USER }}
           key: ${{ secrets.EC2_SSH_KEY }}
-          envs: DOCKERHUB_USERNAME,DB_PASSWORD,S3_BUCKET,AWS_REGION
+          envs: DOCKERHUB_USERNAME,DB_PASSWORD,S3_BUCKET,AWS_REGION,JWT_ISSUER_URI,JWT_AUDIENCE
           script: |
             set -e
             # Swap de 1 GB (solo si no existe): la instancia tiene ~1 GB de RAM y se queda sin memoria
@@ -86,8 +89,8 @@ jobs:
             # Variables para docker compose en un archivo .env (sudo-rs de Ubuntu 26.04 ignora "sudo -E")
             cd ~/eventos
             umask 077
-            printf 'DOCKERHUB_USERNAME=%s\nDB_PASSWORD=%s\nS3_BUCKET=%s\nAWS_REGION=%s\n' \
-              "$DOCKERHUB_USERNAME" "$DB_PASSWORD" "$S3_BUCKET" "$AWS_REGION" > .env
+            printf 'DOCKERHUB_USERNAME=%s\nDB_PASSWORD=%s\nS3_BUCKET=%s\nAWS_REGION=%s\nJWT_ISSUER_URI=%s\nJWT_AUDIENCE=%s\n' \
+              "$DOCKERHUB_USERNAME" "$DB_PASSWORD" "$S3_BUCKET" "$AWS_REGION" "$JWT_ISSUER_URI" "$JWT_AUDIENCE" > .env
 
             # sudo: el grupo docker recien agregado no aplica en esta sesion
             sudo docker compose pull app

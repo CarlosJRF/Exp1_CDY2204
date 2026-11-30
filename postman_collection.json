@@ -1,7 +1,7 @@
 {
   "info": {
     "name": "Eventos API",
-    "description": "CRUD de eventos con ticket PDF en S3 (Exp2). Ejecuta las carpetas en orden.",
+    "description": "CRUD de eventos con ticket PDF en S3 (Exp2). Ejecuta las carpetas en orden.\n\nAutenticación: todas las rutas exigen un JWT de Azure (OAuth 2.0 Client Credentials). El pre-request de la colección obtiene el token. El Client Secret no se versiona: ejecutar con el environment local postman_env_Exp2.local.json (CLI: postman collection run postman_collection.json -e postman_env_Exp2.local.json).",
     "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
   },
   "item": [
@@ -333,6 +333,118 @@
     {
       "key": "eventoId",
       "value": "1"
+    },
+    {
+      "key": "tokenUrl",
+      "value": "https://login.microsoftonline.com/common/oauth2/v2.0/token"
+    },
+    {
+      "key": "clientId",
+      "value": "4136d298-a33e-4e61-b0e7-56bdff1ba567"
+    },
+    {
+      "key": "scope",
+      "value": "https://Duoc9b.onmicrosoft.com/4136d298-a33e-4e61-b0e7-56bdff1ba567/.default"
+    },
+    {
+      "key": "clientSecret",
+      "value": ""
+    },
+    {
+      "key": "accessToken",
+      "value": ""
+    },
+    {
+      "key": "tokenExpira",
+      "value": ""
+    }
+  ],
+  "auth": {
+    "type": "oauth2",
+    "oauth2": [
+      {
+        "key": "grant_type",
+        "value": "client_credentials",
+        "type": "string"
+      },
+      {
+        "key": "accessTokenUrl",
+        "value": "{{tokenUrl}}",
+        "type": "string"
+      },
+      {
+        "key": "clientId",
+        "value": "{{clientId}}",
+        "type": "string"
+      },
+      {
+        "key": "clientSecret",
+        "value": "{{clientSecret}}",
+        "type": "string"
+      },
+      {
+        "key": "scope",
+        "value": "{{scope}}",
+        "type": "string"
+      },
+      {
+        "key": "client_authentication",
+        "value": "body",
+        "type": "string"
+      },
+      {
+        "key": "tokenName",
+        "value": "Azure Eventos",
+        "type": "string"
+      },
+      {
+        "key": "accessToken",
+        "value": "{{accessToken}}",
+        "type": "string"
+      },
+      {
+        "key": "headerPrefix",
+        "value": "Bearer",
+        "type": "string"
+      },
+      {
+        "key": "addTokenTo",
+        "value": "header",
+        "type": "string"
+      }
+    ]
+  },
+  "event": [
+    {
+      "listen": "prerequest",
+      "script": {
+        "type": "text/javascript",
+        "exec": [
+          "// Obtiene un access token de Azure (client credentials) y lo reutiliza hasta que expira",
+          "const expira = Number(pm.collectionVariables.get(\"tokenExpira\") || 0);",
+          "if (pm.collectionVariables.get(\"accessToken\") && Date.now() < expira) return;",
+          "if (!pm.variables.get(\"clientSecret\")) {",
+          "  console.warn(\"Falta la variable clientSecret: importa postman_env_Exp2.local.json\");",
+          "  return;",
+          "}",
+          "pm.sendRequest({",
+          "  url: pm.variables.get(\"tokenUrl\"),",
+          "  method: \"POST\",",
+          "  header: { \"Content-Type\": \"application/x-www-form-urlencoded\" },",
+          "  body: { mode: \"urlencoded\", urlencoded: [",
+          "    { key: \"grant_type\", value: \"client_credentials\" },",
+          "    { key: \"client_id\", value: pm.variables.get(\"clientId\") },",
+          "    { key: \"client_secret\", value: pm.variables.get(\"clientSecret\") },",
+          "    { key: \"scope\", value: pm.variables.get(\"scope\") }",
+          "  ]}",
+          "}, (err, res) => {",
+          "  if (err || res.code !== 200) { console.error(\"Error al obtener token\", err || res.text()); return; }",
+          "  const t = res.json();",
+          "  pm.collectionVariables.set(\"accessToken\", t.access_token);",
+          "  pm.collectionVariables.set(\"tokenExpira\", Date.now() + (t.expires_in - 60) * 1000);",
+          "});"
+        ]
+      }
     }
   ]
 }

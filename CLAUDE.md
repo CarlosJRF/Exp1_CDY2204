@@ -22,8 +22,11 @@ avisar al usuario antes de actuar.
 
 - CRUD de eventos + descarga del ticket PDF. **No agregar otros endpoints** ni funcionalidades
   (sin compras, tickets por usuario, estadísticas, EFS, login, Swagger, LocalStack/MinIO ni microservicios extra).
-- Seguridad: **Spring Security como OAuth2 Resource Server** que valida los JWT emitidos por el IDaaS, con API Gateway
-  delante del servicio. Se incorpora mediante una feature SDD (aún no está en el código).
+- Seguridad (feature `specs/001-jwt-resource-server`): todas las rutas exigen un JWT de Azure (Entra ID, tenant Duoc9b,
+  OAuth2 *client credentials*). Dos capas: JWT Authorizer del **API Gateway** (HTTP API, stage `DEV`,
+  `https://2mbsffui99.execute-api.us-east-1.amazonaws.com/DEV`) y **Spring Security como OAuth2 Resource Server** en el
+  servicio (protege también el acceso directo a la EC2). Sin autorización por roles/scopes (el token no los trae).
+  Si Azure no responde al verificar, Spring responde 500 (decisión del usuario, sin código extra).
 
 ## Decisiones tomadas con el usuario
 
@@ -53,12 +56,17 @@ avisar al usuario antes de actuar.
 | GET | `/api/eventos/{id}/ticket` | Descarga el PDF desde S3 | 200 / 404 / 502 |
 
 Body de POST/PUT: `{"nombre":"Concierto Rock","fecha":"2026-12-15","precio":25000}`.
+Todas las rutas responden además **401** sin token o con un token inválido (`WWW-Authenticate: Bearer`).
 
 ## Código (paquete `cl.duoc.eventos`)
 
 - `model/Evento`: entidad JPA (tabla `eventos`) con validaciones (`@NotBlank`, `@NotNull`, `@PositiveOrZero`).
 - `repository/EventoRepository`: `JpaRepository<Evento, Long>`.
 - `config/S3Config`: bean `S3Client` con la región de `AWS_REGION`, sin llaves en el código.
+- `config/SecurityConfig`: `SecurityFilterChain` stateless, sin CSRF, toda ruta autenticada con JWT; permite el dispatch
+  `ERROR` para conservar los cuerpos 400/404/502. El `JwtDecoder` lo crea el auto-config desde `issuer-uri` + `audiences`.
+- Tests (`src/test/java/cl/duoc/eventos/security/`): `@WebMvcTest` con JWKS local (`JwtTestSupport`) y una clase por
+  historia (`AccesoSinTokenTest`, `TokenValidoTest`, `TokenAjenoTest`). `./mvnw test`, sin Azure, BD ni S3.
 - `service/TicketPdfService`: genera el PDF en memoria y hace put/get/delete en S3. **Única clase que toca S3.**
 - `service/EventoService`: CRUD transaccional; coordina BD + `TicketPdfService`.
 - `controller/EventoController`: `/api/eventos`, delega en `EventoService`.
@@ -71,6 +79,10 @@ Body de POST/PUT: `{"nombre":"Concierto Rock","fecha":"2026-12-15","precio":2500
 | `DB_URL`, `DB_USER`, `DB_PASSWORD` | PostgreSQL | localhost / postgres |
 | `S3_BUCKET` | Bucket de tickets | vacío → POST/PUT/DELETE/descarga responden 502 |
 | `AWS_REGION` | Región del cliente S3 | `us-east-1` |
+| `JWT_ISSUER_URI` | Emisor esperado del JWT | `https://login.microsoftonline.com/148bf1e2-8f3d-4711-827a-a9e38d974d65/v2.0` |
+| `JWT_AUDIENCE` | Audiencia esperada del JWT | `4136d298-a33e-4e61-b0e7-56bdff1ba567` |
+
+El servicio no usa el client secret de Azure. Postman lo toma de `postman_env_Exp2.local.json` (ignorado por git).
 
 En la EC2 nunca se configuran access keys: las credenciales vienen del rol de la instancia (IMDS).
 Para que el contenedor alcance el IMDS, la instancia debe tener *Metadata response hop limit* = 2.
@@ -87,6 +99,7 @@ Para que el contenedor alcance el IMDS, la instancia debe tener *Metadata respon
 - EC2 actual: Ubuntu 26.04 (usuario `ubuntu`), IP elástica en el secret `EC2_HOST`.
 - Secrets: `DOCKERHUB_USERNAME`, `DOCKERHUB_TOKEN`, `EC2_HOST`, `EC2_USER`, `EC2_SSH_KEY`, `DB_PASSWORD`, `S3_BUCKET`.
   (`EFS_ID` ya no se usa.)
+- GitHub Variables opcionales: `JWT_ISSUER_URI`, `JWT_AUDIENCE` (no son secretos; vacías → default de compose).
 
 ## Comandos útiles
 

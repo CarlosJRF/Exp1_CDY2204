@@ -53,6 +53,38 @@
       }
     },
     {
+      "name": "00b Listar eventos sin token (401)",
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test(\"Status 401\", () => pm.response.to.have.status(401));"
+            ]
+          }
+        }
+      ],
+      "request": {
+        "auth": {
+          "type": "noauth"
+        },
+        "method": "GET",
+        "header": [],
+        "url": {
+          "raw": "{{baseUrl}}/api/eventos",
+          "host": [
+            "{{baseUrl}}"
+          ],
+          "path": [
+            "api",
+            "eventos"
+          ]
+        },
+        "description": "GET sin header Authorization: debe responder 401 (API Gateway y, en acceso directo, Spring Security)."
+      }
+    },
+    {
       "name": "01 Crear evento",
       "event": [
         {
