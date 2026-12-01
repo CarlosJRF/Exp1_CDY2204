@@ -1,3 +1,10 @@
+<!--
+Sync Impact Report
+- Versión: 1.0.0 → 1.1.0 (MINOR)
+- Cambio: flujo de ramas. `main` pasa a ser la rama principal y la única que despliega
+  (recibe Exp2); `development` se mantiene; `Exp2` queda como referencia.
+- Archivos alineados: CLAUDE.md, README.md, .github/workflows/deploy.yml.
+-->
 # Constitución — Microservicio de Eventos con Ticket PDF en S3 (CDY2204)
 
 ## Core Principles
@@ -88,7 +95,7 @@ el curso evalúa.
 
 - Aplicación: `EventosApplication.main` arranca Spring Boot en el puerto 8080.
 - Contenedor: `java -jar app.jar`.
-- Despliegue: un push a `Exp2` dispara `.github/workflows/deploy.yml`. El job `build-push`
+- Despliegue: un push a `main` dispara `.github/workflows/deploy.yml`. El job `build-push`
   publica la imagen en Docker Hub; el job `deploy` entra a la EC2 por SSH y ejecuta
   `compose pull`, `down -v` y `up -d`.
 
@@ -107,10 +114,11 @@ Al incorporarse Spring Security, la validación del JWT ocurrirá antes del paso
 ## Flujo de trabajo y calidad
 
 - **Ramas**:
-  - `main` conserva Exp1 y no se modifica;
+  - `main` es la rama principal y la única que despliega (desde 2026-11-30 contiene Exp2);
   - las features nuevas se desarrollan, prueban y validan en `development`;
-  - después se fusionan en `Exp2`, que es la única rama que despliega;
-  - MUST NOT hacerse merge a `Exp2` sin la validación previa en `development`.
+  - después se fusionan en `main`;
+  - MUST NOT hacerse merge a `main` sin la validación previa en `development`;
+  - `Exp2` queda como referencia histórica y ya no despliega.
 - **SDD**: cada feature sigue `specify → (clarify) → plan → tasks → implement`, y MUST
   verificarse contra esta constitución en el plan.
 - **Documentación**: `README.md` y las colecciones Postman (`postman_collection.json`,
@@ -142,4 +150,4 @@ Al incorporarse Spring Security, la validación del JWT ocurrirá antes del paso
   verificar estos principios. Toda complejidad adicional MUST justificarse y contar con la
   aprobación del usuario.
 
-**Version**: 1.0.0 | **Ratified**: 2026-11-29 | **Last Amended**: 2026-11-29
+**Version**: 1.1.0 | **Ratified**: 2026-11-29 | **Last Amended**: 2026-11-30

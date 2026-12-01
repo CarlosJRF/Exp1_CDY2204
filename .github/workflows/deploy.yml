@@ -2,7 +2,7 @@ name: Build y Deploy a EC2
 
 on:
   push:
-    branches: [Exp2]
+    branches: [main]
 
 env:
   AWS_REGION: us-east-1

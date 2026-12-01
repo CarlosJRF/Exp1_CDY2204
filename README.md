@@ -71,7 +71,7 @@ La API queda en `http://localhost:8080`.
 
 ## Despliegue
 
-Cada push a la rama **`Exp2`** ejecuta `.github/workflows/deploy.yml`, que:
+Cada push a la rama **`main`** ejecuta `.github/workflows/deploy.yml`, que:
 1. Construye la imagen Docker y la publica en Docker Hub (`<usuario>/eventos:latest`).
 2. Se conecta por SSH a la EC2, instala Docker si falta y levanta la app y PostgreSQL con `docker compose`.
    En cada despliegue se ejecuta `docker compose down -v`, por lo que **la base de datos se reinicia**.

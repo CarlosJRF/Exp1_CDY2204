@@ -4,7 +4,7 @@ Instrucciones para trabajar en este repositorio. Responde y documenta siempre en
 
 ## Contexto
 
-Proyecto estudiantil (CDY2204). En Exp1 (rama `main`) se construyó una API de eventos, compras y tickets por entrada
+Proyecto estudiantil (CDY2204). En Exp1 se construyó una API de eventos, compras y tickets por entrada
 con PDF en EFS y S3. En **Exp2** (rama `Exp2`) se simplifica a un **microservicio con CRUD completo de eventos**:
 al crear un evento se genera su ticket PDF y se guarda en un bucket S3; el PDF se puede descargar.
 
@@ -12,8 +12,8 @@ Objetivo: tener un microservicio funcional y estable sobre el cual practicar, en
 **API Gateway** e **IDaaS** (proveedor de identidad). Esos componentes **no** forman parte de Exp2.
 
 Repositorio: https://github.com/CarlosJRF/Exp1_CDY2204. Las features nuevas se desarrollan, prueban y validan
-en **`development`** y luego se fusionan en **`Exp2`**, que es la única rama que despliega.
-`main` conserva la versión Exp1 y no se modifica.
+en **`development`** y luego se fusionan en **`main`**, la rama principal y la única que despliega
+(desde 2026-11-30 contiene Exp2). `Exp2` queda como referencia histórica y ya no despliega.
 
 **Constitución SDD**: `.specify/memory/constitution.md` prevalece sobre este archivo; ante un conflicto,
 avisar al usuario antes de actuar.
@@ -42,7 +42,7 @@ avisar al usuario antes de actuar.
 | Bucket | Ya existe; se pasa por el secret `S3_BUCKET`. |
 | BD en la EC2 | El workflow ejecuta `docker compose down -v` en **cada** deploy: la BD queda vacía tras desplegar (aceptado; los PDF antiguos quedan en S3). |
 | Formato PDF | Apache PDFBox. |
-| Git | Desarrollo en `development`; merge a `Exp2` solo tras validar. Claude hace commit y push. |
+| Git | Desarrollo en `development`; merge a `main` solo tras validar. Claude hace commit y push. |
 
 ## Endpoints
 
@@ -90,7 +90,7 @@ Para que el contenedor alcance el IMDS, la instancia debe tener *Metadata respon
 
 ## Despliegue (`.github/workflows/deploy.yml`)
 
-- Se dispara con push a **`Exp2`**.
+- Se dispara con push a **`main`**.
 - Job `build-push`: construye y publica `<usuario>/eventos:latest` en Docker Hub.
 - Job `deploy`: copia `docker-compose.yml` a `~/eventos`, crea un swap de 1 GB si no existe (la EC2 tiene ~1 GB de RAM
   y sin swap se colgaba al coincidir con las actualizaciones automáticas de Ubuntu), instala Docker y compose si faltan (Ubuntu `apt-get` /
