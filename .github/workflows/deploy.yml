@@ -104,9 +104,13 @@ jobs:
               "$DOCKERHUB_USERNAME" "$DB_PASSWORD" "$S3_BUCKET" "$AWS_REGION" "$JWT_ISSUER_URI" "$JWT_AUDIENCE" "$RABBITMQ_USER" "$RABBITMQ_PASSWORD" > .env
 
             # sudo: el grupo docker recien agregado no aplica en esta sesion
-            sudo docker compose pull
             # Reinicia la BD y la cola en cada despliegue (borra el volumen pgdata); los PDF antiguos quedan en S3.
             # --remove-orphans quita el contenedor "app" del despliegue anterior (un solo servicio)
             sudo docker compose down -v --remove-orphans
+            # El disco de la EC2 es chico (swap de 2 GB incluido): se borran las imagenes sin uso
+            # ANTES de descargar las nuevas, si no el pull falla con "no space left on device".
+            sudo docker system prune -af
+            df -h /
+            sudo docker compose pull
             sudo docker compose up -d --no-build
-            sudo docker image prune -f
+            df -h /
