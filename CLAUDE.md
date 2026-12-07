@@ -139,7 +139,7 @@ Para que el contenedor alcance el IMDS, la instancia debe tener *Metadata respon
 - Job `deploy`: falla si falta `RABBITMQ_PASSWORD`; copia `docker-compose.yml` e `initdb/` a `~/eventos`; asegura un swap
   de 2 GB (recrea el `/swapfile` de 1 GB anterior; la EC2 tiene ~1 GB de RAM), instala Docker y compose si faltan
   (Ubuntu `apt-get` / Amazon Linux 2023 `dnf`), escribe `~/eventos/.env` (permisos 600) con las variables para compose,
-  `docker compose pull`, `down -v --remove-orphans` (reinicia BD y cola; quita el contenedor `app` de Exp2) y `up -d`.
+  `down -v --remove-orphans` (reinicia BD y cola; quita el contenedor `app` de Exp2), `docker system prune -af` (libera disco antes de descargar), `docker compose pull` y `up -d`.
   No usar `sudo -E`: el `sudo-rs` de Ubuntu 26.04 lo ignora y las variables no llegan a compose.
 - EC2 actual: Ubuntu 26.04 (usuario `ubuntu`), IP elástica en el secret `EC2_HOST`.
 - Secrets: `DOCKERHUB_USERNAME`, `DOCKERHUB_TOKEN`, `EC2_HOST`, `EC2_USER`, `EC2_SSH_KEY`, `DB_PASSWORD`, `S3_BUCKET`,
