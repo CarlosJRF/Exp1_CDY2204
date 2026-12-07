@@ -1,9 +1,0 @@
-# Contexto de build minimo: la imagen solo usa pom.xml y src/
-.git/
-target/
-specs/
-.specify/
-.claude/
-*.odt
-.env*
-postman_env_*.local.json

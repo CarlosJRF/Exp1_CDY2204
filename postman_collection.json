@@ -218,6 +218,146 @@
       ]
     },
     {
+      "name": "Compras y resúmenes (RabbitMQ)",
+      "item": [
+        {
+          "name": "Comprar entradas",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Status 202\", () => pm.response.to.have.status(202));",
+                  "const b = pm.response.json();",
+                  "pm.test(\"Boleta con código\", () => pm.expect(b.codigoBoleta).to.be.a(\"string\").and.not.empty);",
+                  "pm.test(\"Total = precio x cantidad\", () => pm.expect(Number(b.precioTotal)).to.eql(Number(b.precioUnitario) * 2));",
+                  "pm.collectionVariables.set(\"codigoBoleta\", b.codigoBoleta);"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/compras",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "compras"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"eventoId\": {{eventoId}},\n  \"cantidad\": 2\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "description": "Productor: calcula la boleta (resumen de compra) y la publica en la cola resumenes-compra de RabbitMQ. No guarda la compra."
+          }
+        },
+        {
+          "name": "Consumir boleta",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Status 201/200/204\", () => pm.expect([200, 201, 204]).to.include(pm.response.code));",
+                  "if (pm.response.code !== 204) pm.collectionVariables.set(\"resumenId\", pm.response.json().id);"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrlConsumidor}}/api/resumenes/consumir",
+              "host": [
+                "{{baseUrlConsumidor}}"
+              ],
+              "path": [
+                "api",
+                "resumenes",
+                "consumir"
+              ]
+            },
+            "description": "Consumidor: extrae UNA boleta de la cola y la guarda en la tabla resumenes_compra (BD compras). 201 nueva, 200 ya registrada, 204 cola vacía."
+          }
+        },
+        {
+          "name": "Listar resúmenes",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Status 200\", () => pm.response.to.have.status(200));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrlConsumidor}}/api/resumenes",
+              "host": [
+                "{{baseUrlConsumidor}}"
+              ],
+              "path": [
+                "api",
+                "resumenes"
+              ]
+            }
+          }
+        },
+        {
+          "name": "Obtener resumen",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Status 200\", () => pm.response.to.have.status(200));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrlConsumidor}}/api/resumenes/{{resumenId}}",
+              "host": [
+                "{{baseUrlConsumidor}}"
+              ],
+              "path": [
+                "api",
+                "resumenes",
+                "{{resumenId}}"
+              ]
+            }
+          }
+        }
+      ]
+    },
+    {
       "name": "Casos de error",
       "item": [
         {
@@ -321,6 +461,119 @@
               }
             }
           ]
+        },
+        {
+          "name": "Comprar con cantidad 0 (400)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Status 400\", () => pm.response.to.have.status(400));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/compras",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "compras"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"eventoId\": {{eventoId}},\n  \"cantidad\": 0\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          }
+        },
+        {
+          "name": "Comprar evento inexistente (404)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Status 404\", () => pm.response.to.have.status(404));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/compras",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "compras"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"eventoId\": 99999,\n  \"cantidad\": 1\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          }
+        },
+        {
+          "name": "Obtener resumen inexistente (404)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Status 404\", () => pm.response.to.have.status(404));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrlConsumidor}}/api/resumenes/99999",
+              "host": [
+                "{{baseUrlConsumidor}}"
+              ],
+              "path": [
+                "api",
+                "resumenes",
+                "99999"
+              ]
+            }
+          }
         }
       ]
     }
@@ -329,6 +582,18 @@
     {
       "key": "baseUrl",
       "value": "http://localhost:8080"
+    },
+    {
+      "key": "baseUrlConsumidor",
+      "value": "http://localhost:8081"
+    },
+    {
+      "key": "codigoBoleta",
+      "value": ""
+    },
+    {
+      "key": "resumenId",
+      "value": ""
     },
     {
       "key": "eventoId",

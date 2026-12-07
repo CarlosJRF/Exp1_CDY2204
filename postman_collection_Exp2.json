@@ -1,6 +1,6 @@
 {
   "info": {
-    "name": "Eventos API - Exp2 (ciclo completo)",
+    "name": "Eventos API - Exp3 (ciclo completo con RabbitMQ)",
     "description": "Ciclo completo encadenado del CRUD de eventos con validación del ticket PDF en S3. Ejecutar en orden con el Collection Runner (Run collection). Al terminar el evento creado queda eliminado. baseUrl apunta al API Gateway (HTTP API, stage DEV), que reenvía a la EC2 (http://100.61.249.100:8080).\n\nAutenticación: OAuth 2.0 Client Credentials contra Azure (IDaaS). El pre-request de la colección obtiene el token automáticamente y lo reutiliza hasta que expira. El Client Secret NO se guarda en la colección: importar el environment local postman_env_Exp2.local.json (ignorado por git) o definir la variable clientSecret a mano. CLI: postman collection run postman_collection_Exp2.json -e postman_env_Exp2.local.json",
     "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
   },
@@ -314,6 +314,397 @@
       }
     },
     {
+      "name": "06a Vaciar cola de boletas previas",
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "// Deja la cola vacía antes de comprar: repite este request hasta recibir 204",
+              "pm.test(\"Status 200/201/204\", () => pm.expect([200, 201, 204]).to.include(pm.response.code));",
+              "if (pm.response.code !== 204) { pm.execution.setNextRequest(pm.info.requestName); }"
+            ]
+          }
+        }
+      ],
+      "request": {
+        "method": "POST",
+        "header": [],
+        "url": {
+          "raw": "{{baseUrlConsumidor}}/api/resumenes/consumir",
+          "host": [
+            "{{baseUrlConsumidor}}"
+          ],
+          "path": [
+            "api",
+            "resumenes",
+            "consumir"
+          ]
+        },
+        "description": "Consumidor: extrae UNA boleta de la cola y la guarda en la tabla resumenes_compra (BD compras). 201 nueva, 200 ya registrada, 204 cola vacía."
+      }
+    },
+    {
+      "name": "06b Comprar sin token (401)",
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test(\"Status 401\", () => pm.response.to.have.status(401));"
+            ]
+          }
+        }
+      ],
+      "request": {
+        "method": "POST",
+        "header": [
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          }
+        ],
+        "url": {
+          "raw": "{{baseUrl}}/api/compras",
+          "host": [
+            "{{baseUrl}}"
+          ],
+          "path": [
+            "api",
+            "compras"
+          ]
+        },
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"eventoId\": {{eventoId}},\n  \"cantidad\": 2\n}",
+          "options": {
+            "raw": {
+              "language": "json"
+            }
+          }
+        },
+        "auth": {
+          "type": "noauth"
+        }
+      }
+    },
+    {
+      "name": "06c Comprar entradas (boleta a la cola)",
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test(\"Status 202\", () => pm.response.to.have.status(202));",
+              "const b = pm.response.json();",
+              "pm.test(\"Boleta con código\", () => pm.expect(b.codigoBoleta).to.be.a(\"string\").and.not.empty);",
+              "pm.test(\"Total = precio x cantidad\", () => pm.expect(Number(b.precioTotal)).to.eql(Number(b.precioUnitario) * 2));",
+              "pm.collectionVariables.set(\"codigoBoleta\", b.codigoBoleta);"
+            ]
+          }
+        }
+      ],
+      "request": {
+        "method": "POST",
+        "header": [
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          }
+        ],
+        "url": {
+          "raw": "{{baseUrl}}/api/compras",
+          "host": [
+            "{{baseUrl}}"
+          ],
+          "path": [
+            "api",
+            "compras"
+          ]
+        },
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"eventoId\": {{eventoId}},\n  \"cantidad\": 2\n}",
+          "options": {
+            "raw": {
+              "language": "json"
+            }
+          }
+        },
+        "description": "Productor: calcula la boleta (resumen de compra) y la publica en la cola resumenes-compra de RabbitMQ. No guarda la compra."
+      }
+    },
+    {
+      "name": "06d Comprar con cantidad 0 (400)",
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test(\"Status 400\", () => pm.response.to.have.status(400));"
+            ]
+          }
+        }
+      ],
+      "request": {
+        "method": "POST",
+        "header": [
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          }
+        ],
+        "url": {
+          "raw": "{{baseUrl}}/api/compras",
+          "host": [
+            "{{baseUrl}}"
+          ],
+          "path": [
+            "api",
+            "compras"
+          ]
+        },
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"eventoId\": {{eventoId}},\n  \"cantidad\": 0\n}",
+          "options": {
+            "raw": {
+              "language": "json"
+            }
+          }
+        }
+      }
+    },
+    {
+      "name": "06e Comprar evento inexistente (404)",
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test(\"Status 404\", () => pm.response.to.have.status(404));"
+            ]
+          }
+        }
+      ],
+      "request": {
+        "method": "POST",
+        "header": [
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          }
+        ],
+        "url": {
+          "raw": "{{baseUrl}}/api/compras",
+          "host": [
+            "{{baseUrl}}"
+          ],
+          "path": [
+            "api",
+            "compras"
+          ]
+        },
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"eventoId\": 999999,\n  \"cantidad\": 1\n}",
+          "options": {
+            "raw": {
+              "language": "json"
+            }
+          }
+        }
+      }
+    },
+    {
+      "name": "06f Consumir sin token (401)",
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test(\"Status 401\", () => pm.response.to.have.status(401));"
+            ]
+          }
+        }
+      ],
+      "request": {
+        "method": "POST",
+        "header": [],
+        "url": {
+          "raw": "{{baseUrlConsumidor}}/api/resumenes/consumir",
+          "host": [
+            "{{baseUrlConsumidor}}"
+          ],
+          "path": [
+            "api",
+            "resumenes",
+            "consumir"
+          ]
+        },
+        "auth": {
+          "type": "noauth"
+        }
+      }
+    },
+    {
+      "name": "06g Consumir boleta (201)",
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test(\"Status 201\", () => pm.response.to.have.status(201));",
+              "const r = pm.response.json();",
+              "pm.test(\"Registra la boleta comprada\", () => pm.expect(r.codigoBoleta).to.eql(pm.collectionVariables.get(\"codigoBoleta\")));",
+              "pm.test(\"Tiene id y fecha de registro\", () => { pm.expect(r.id).to.be.a(\"number\"); pm.expect(r.fechaRegistro).to.be.a(\"string\"); });",
+              "pm.collectionVariables.set(\"resumenId\", r.id);"
+            ]
+          }
+        }
+      ],
+      "request": {
+        "method": "POST",
+        "header": [],
+        "url": {
+          "raw": "{{baseUrlConsumidor}}/api/resumenes/consumir",
+          "host": [
+            "{{baseUrlConsumidor}}"
+          ],
+          "path": [
+            "api",
+            "resumenes",
+            "consumir"
+          ]
+        },
+        "description": "Consumidor: extrae UNA boleta de la cola y la guarda en la tabla resumenes_compra (BD compras). 201 nueva, 200 ya registrada, 204 cola vacía."
+      }
+    },
+    {
+      "name": "06h Consumir con cola vacía (204)",
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test(\"Status 204\", () => pm.response.to.have.status(204));"
+            ]
+          }
+        }
+      ],
+      "request": {
+        "method": "POST",
+        "header": [],
+        "url": {
+          "raw": "{{baseUrlConsumidor}}/api/resumenes/consumir",
+          "host": [
+            "{{baseUrlConsumidor}}"
+          ],
+          "path": [
+            "api",
+            "resumenes",
+            "consumir"
+          ]
+        }
+      }
+    },
+    {
+      "name": "06i Listar resúmenes",
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test(\"Status 200\", () => pm.response.to.have.status(200));",
+              "pm.test(\"Incluye el resumen registrado\", () => pm.expect(pm.response.json().map(r => r.id)).to.include(Number(pm.collectionVariables.get(\"resumenId\"))));"
+            ]
+          }
+        }
+      ],
+      "request": {
+        "method": "GET",
+        "header": [],
+        "url": {
+          "raw": "{{baseUrlConsumidor}}/api/resumenes",
+          "host": [
+            "{{baseUrlConsumidor}}"
+          ],
+          "path": [
+            "api",
+            "resumenes"
+          ]
+        }
+      }
+    },
+    {
+      "name": "06j Obtener resumen",
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test(\"Status 200\", () => pm.response.to.have.status(200));",
+              "pm.test(\"Es el resumen registrado\", () => pm.expect(pm.response.json().codigoBoleta).to.eql(pm.collectionVariables.get(\"codigoBoleta\")));"
+            ]
+          }
+        }
+      ],
+      "request": {
+        "method": "GET",
+        "header": [],
+        "url": {
+          "raw": "{{baseUrlConsumidor}}/api/resumenes/{{resumenId}}",
+          "host": [
+            "{{baseUrlConsumidor}}"
+          ],
+          "path": [
+            "api",
+            "resumenes",
+            "{{resumenId}}"
+          ]
+        }
+      }
+    },
+    {
+      "name": "06k Obtener resumen inexistente (404)",
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test(\"Status 404\", () => pm.response.to.have.status(404));"
+            ]
+          }
+        }
+      ],
+      "request": {
+        "method": "GET",
+        "header": [],
+        "url": {
+          "raw": "{{baseUrlConsumidor}}/api/resumenes/999999",
+          "host": [
+            "{{baseUrlConsumidor}}"
+          ],
+          "path": [
+            "api",
+            "resumenes",
+            "999999"
+          ]
+        }
+      }
+    },
+    {
       "name": "07 Eliminar evento",
       "event": [
         {
@@ -408,6 +799,18 @@
     {
       "key": "baseUrl",
       "value": "https://2mbsffui99.execute-api.us-east-1.amazonaws.com/DEV"
+    },
+    {
+      "key": "baseUrlConsumidor",
+      "value": "https://2mbsffui99.execute-api.us-east-1.amazonaws.com/DEV"
+    },
+    {
+      "key": "codigoBoleta",
+      "value": ""
+    },
+    {
+      "key": "resumenId",
+      "value": ""
     },
     {
       "key": "eventoId",
