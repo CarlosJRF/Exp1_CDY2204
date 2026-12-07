@@ -10,6 +10,9 @@ env:
 jobs:
   build-push:
     runs-on: ubuntu-latest
+    strategy:
+      matrix:
+        servicio: [ms-productor, ms-consumidor]
     steps:
       - uses: actions/checkout@v4
 
@@ -22,9 +25,9 @@ jobs:
       - name: Build y push de la imagen
         uses: docker/build-push-action@v6
         with:
-          context: .
+          context: ./${{ matrix.servicio }}
           push: true
-          tags: ${{ secrets.DOCKERHUB_USERNAME }}/eventos:latest
+          tags: ${{ secrets.DOCKERHUB_USERNAME }}/${{ matrix.servicio }}:latest
 
   deploy:
     needs: build-push
@@ -32,13 +35,13 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
-      - name: Copiar docker-compose.yml a EC2
+      - name: Copiar docker-compose.yml e initdb/ a EC2
         uses: appleboy/scp-action@v0.1.7
         with:
           host: ${{ secrets.EC2_HOST }}
           username: ${{ secrets.EC2_USER }}
           key: ${{ secrets.EC2_SSH_KEY }}
-          source: docker-compose.yml
+          source: docker-compose.yml,initdb
           target: eventos
 
       - name: Desplegar en EC2
@@ -47,6 +50,9 @@ jobs:
           DOCKERHUB_USERNAME: ${{ secrets.DOCKERHUB_USERNAME }}
           DB_PASSWORD: ${{ secrets.DB_PASSWORD }}
           S3_BUCKET: ${{ secrets.S3_BUCKET }}
+          RABBITMQ_PASSWORD: ${{ secrets.RABBITMQ_PASSWORD }}
+          # Usuario de RabbitMQ: GitHub Variable opcional (no es secreto); vacia -> "eventos"
+          RABBITMQ_USER: ${{ vars.RABBITMQ_USER }}
           # Emisor y audiencia del JWT: GitHub Variables (no son secretos); si no existen, compose usa el default
           JWT_ISSUER_URI: ${{ vars.JWT_ISSUER_URI }}
           JWT_AUDIENCE: ${{ vars.JWT_AUDIENCE }}
@@ -54,15 +60,20 @@ jobs:
           host: ${{ secrets.EC2_HOST }}
           username: ${{ secrets.EC2_USER }}
           key: ${{ secrets.EC2_SSH_KEY }}
-          envs: DOCKERHUB_USERNAME,DB_PASSWORD,S3_BUCKET,AWS_REGION,JWT_ISSUER_URI,JWT_AUDIENCE
+          envs: DOCKERHUB_USERNAME,DB_PASSWORD,S3_BUCKET,AWS_REGION,JWT_ISSUER_URI,JWT_AUDIENCE,RABBITMQ_USER,RABBITMQ_PASSWORD
           script: |
             set -e
-            # Swap de 1 GB (solo si no existe): la instancia tiene ~1 GB de RAM y se queda sin memoria
-            # cuando corren a la vez la app, PostgreSQL y las actualizaciones automaticas de Ubuntu
-            if ! swapon --show | grep -q /swapfile; then
-              [ -f /swapfile ] || { sudo fallocate -l 1G /swapfile && sudo chmod 600 /swapfile && sudo mkswap -q /swapfile; }
-              sudo swapon /swapfile
+            # La consola de RabbitMQ queda publica: no desplegar sin una clave propia
+            if [ -z "$RABBITMQ_PASSWORD" ]; then echo "Falta el secret RABBITMQ_PASSWORD" >&2; exit 1; fi
+
+            # Swap de 2 GB: la instancia tiene ~1 GB de RAM y corren 2 JVM, PostgreSQL y RabbitMQ.
+            # Si existe un /swapfile menor (el de 1 GB anterior) se recrea.
+            if [ -f /swapfile ] && [ "$(stat -c %s /swapfile)" -lt 2147483648 ]; then
+              sudo swapoff /swapfile 2>/dev/null || true
+              sudo rm -f /swapfile
             fi
+            [ -f /swapfile ] || { sudo fallocate -l 2G /swapfile && sudo chmod 600 /swapfile && sudo mkswap -q /swapfile; }
+            swapon --show | grep -q /swapfile || sudo swapon /swapfile
             grep -q '^/swapfile' /etc/fstab || echo '/swapfile none swap sw 0 0' | sudo tee -a /etc/fstab >/dev/null
 
             # Instalar Docker y el plugin compose (solo si faltan)
@@ -89,12 +100,13 @@ jobs:
             # Variables para docker compose en un archivo .env (sudo-rs de Ubuntu 26.04 ignora "sudo -E")
             cd ~/eventos
             umask 077
-            printf 'DOCKERHUB_USERNAME=%s\nDB_PASSWORD=%s\nS3_BUCKET=%s\nAWS_REGION=%s\nJWT_ISSUER_URI=%s\nJWT_AUDIENCE=%s\n' \
-              "$DOCKERHUB_USERNAME" "$DB_PASSWORD" "$S3_BUCKET" "$AWS_REGION" "$JWT_ISSUER_URI" "$JWT_AUDIENCE" > .env
+            printf 'DOCKERHUB_USERNAME=%s\nDB_PASSWORD=%s\nS3_BUCKET=%s\nAWS_REGION=%s\nJWT_ISSUER_URI=%s\nJWT_AUDIENCE=%s\nRABBITMQ_USER=%s\nRABBITMQ_PASSWORD=%s\n' \
+              "$DOCKERHUB_USERNAME" "$DB_PASSWORD" "$S3_BUCKET" "$AWS_REGION" "$JWT_ISSUER_URI" "$JWT_AUDIENCE" "$RABBITMQ_USER" "$RABBITMQ_PASSWORD" > .env
 
             # sudo: el grupo docker recien agregado no aplica en esta sesion
-            sudo docker compose pull app
-            # Reinicia la BD en cada despliegue (borra el volumen pgdata); los PDF antiguos quedan en S3
-            sudo docker compose down -v
+            sudo docker compose pull
+            # Reinicia la BD y la cola en cada despliegue (borra el volumen pgdata); los PDF antiguos quedan en S3.
+            # --remove-orphans quita el contenedor "app" del despliegue anterior (un solo servicio)
+            sudo docker compose down -v --remove-orphans
             sudo docker compose up -d --no-build
             sudo docker image prune -f

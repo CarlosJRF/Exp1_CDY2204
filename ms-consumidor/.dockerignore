@@ -1,0 +1,2 @@
+# Contexto de build minimo: la imagen solo usa pom.xml y src/
+target/
