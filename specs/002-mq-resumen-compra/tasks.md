@@ -51,7 +51,7 @@
 - [x] T022 [P] `README.md` y `CLAUDE.md` (arquitectura, endpoints, variables, despliegue, tareas manuales en AWS)
 - [x] T023 [P] `postman_collection.json` y `postman_collection_Exp2.json`: compra, consumir, listar, obtener, cola vacía (variables `baseUrl` y `baseUrlConsumidor`)
 - [x] T024 Validación local según `quickstart.md` (docker compose)
-- [ ] T025 Commit/push a `development`; validación en EC2 tras merge a `main` (lo autoriza el usuario)
+- [x] T025 Commit/push a `development`; validación en EC2 tras merge a `main` (lo autoriza el usuario)
 
 ## Dependencies
 
@@ -67,3 +67,12 @@ US1 y US2 pueden programarse en paralelo (servicios distintos).
 ## Implementation Strategy
 
 MVP = US1 (boleta en la cola visible en la consola). Luego US2+US3 (consumidor), US4 (tests), despliegue.
+
+## Validación en EC2 (T025, 2026-12-08)
+
+- Instancia t3.large, 20 GiB: deploy OK (4 contenedores, `db` y `rabbitmq` healthy; 6,3 GB de 19 GB en disco).
+- `postman_collection_Exp2.json` por el API Gateway: 23 requests, 39 aserciones, 0 fallos (CRUD + PDF en S3, compra 202,
+  400/404/401, consumo 201, cola vacía 204, listar/obtener/404).
+- Directo a la EC2: cola sube a 2 tras 2 compras y baja al consumir; consola 15672 rechaza sin credenciales y `guest` (401);
+  5672 cerrado desde internet.
+- Memoria tras la prueba: productor ~308 MiB, consumidor ~268 MiB, PostgreSQL ~61 MiB, RabbitMQ ~114/256 MiB; swap sin uso.

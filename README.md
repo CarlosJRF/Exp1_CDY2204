@@ -130,6 +130,11 @@ Ver la tabla: `docker compose exec db psql -U postgres -d compras -c 'select * f
   - El **Client Secret no se versiona**: va en `postman_env_Exp2.local.json` (ignorado por git), con la variable
     `clientSecret`. Importarlo en Postman y seleccionarlo como environment.
   Ejecutar con *Run collection* o `postman collection run postman_collection_Exp2.json -e postman_env_Exp2.local.json`.
+- `postman_collection_RabbitMQ.json`: pruebas de RabbitMQ (37 requests). Usa la API de gestión de la consola
+  (`rabbitApi` = `http://100.61.249.100:15672/api`, Basic Auth `rabbitUser`/`rabbitPassword`) para crear y verificar el
+  exchange, la cola y el binding, mirar mensajes sin consumirlos y publicar boletas a mano (válida, repetida, inválida,
+  routing key equivocada), y el API Gateway para comprar y consumir. `rabbitPassword` (valor del secret
+  `RABBITMQ_PASSWORD`) va en `postman_env_Exp2.local.json`, nunca en la colección.
 
 ## Despliegue
 
@@ -148,5 +153,7 @@ GitHub Variables opcionales (no son secretos): `JWT_ISSUER_URI`, `JWT_AUDIENCE`,
 
 Configuración manual en AWS:
 - **Security Group** de la EC2: abrir los puertos **8081** (consumidor) y **15672** (consola RabbitMQ).
-- **API Gateway** (stage `DEV`): rutas `POST /api/compras` → `http://<EIP>:8080/api/compras` y
-  `ANY /api/resumenes`, `ANY /api/resumenes/{proxy+}` → `http://<EIP>:8081/...`, con el mismo JWT Authorizer.
+- **API Gateway** (stage `DEV`), con el mismo JWT Authorizer e integraciones **`http://`** (los servicios no usan TLS;
+  con `https://` el gateway responde 503):
+  `POST /api/compras` → `http://<EIP>:8080/api/compras`, `POST /api/resumenes/consumir`, `GET /api/resumenes` y
+  `GET /api/resumenes/{id}` → `http://<EIP>:8081/<misma ruta>`.

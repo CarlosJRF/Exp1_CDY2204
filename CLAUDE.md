@@ -51,7 +51,7 @@ avisar al usuario antes de actuar.
 | Consumo | Bajo demanda (`basicGet` con ack manual), una boleta por petición. Ack solo tras guardar; BD caída → nack con requeue (502); mensaje inválido → nack sin requeue (502); `codigoBoleta` repetido → ack y 200. |
 | BD del consumidor | BD `compras` en el mismo contenedor PostgreSQL, creada por `initdb/01-compras.sql`. |
 | Consola RabbitMQ | Puerto 15672 público; usuario `RABBITMQ_USER` (default `eventos`), clave del secret `RABBITMQ_PASSWORD`. 5672 solo interno. |
-| Memoria EC2 | Swap 2 GB; `-Xmx256m -XX:MaxMetaspaceSize=128m` por JVM; RabbitMQ `mem_limit: 256m` (~750 MB medidos en total). |
+| Memoria EC2 | t3.large (8 GB) + swap 2 GB; `-Xmx256m -XX:MaxMetaspaceSize=128m` por JVM; RabbitMQ `mem_limit: 256m` (~750 MB medidos en total). |
 
 ## Endpoints
 
@@ -137,16 +137,19 @@ Para que el contenedor alcance el IMDS, la instancia debe tener *Metadata respon
 - Se dispara con push a **`main`**.
 - Job `build-push` (matrix): construye y publica `<usuario>/ms-productor:latest` y `<usuario>/ms-consumidor:latest`.
 - Job `deploy`: falla si falta `RABBITMQ_PASSWORD`; copia `docker-compose.yml` e `initdb/` a `~/eventos`; asegura un swap
-  de 2 GB (recrea el `/swapfile` de 1 GB anterior; la EC2 tiene ~1 GB de RAM), instala Docker y compose si faltan
+  de 2 GB (recrea un `/swapfile` menor), instala Docker y compose si faltan
   (Ubuntu `apt-get` / Amazon Linux 2023 `dnf`), escribe `~/eventos/.env` (permisos 600) con las variables para compose,
   `down -v --remove-orphans` (reinicia BD y cola; quita el contenedor `app` de Exp2), `docker system prune -af` (libera disco antes de descargar), `docker compose pull` y `up -d`.
   No usar `sudo -E`: el `sudo-rs` de Ubuntu 26.04 lo ignora y las variables no llegan a compose.
-- EC2 actual: Ubuntu 26.04 (usuario `ubuntu`), IP elástica en el secret `EC2_HOST`.
+- EC2 actual (desde 2026-12-07): **t3.large** (8 GB RAM), Ubuntu 26.04 (usuario `ubuntu`), disco 20 GiB gp3, rol
+  `LabInstanceProfile`, hop limit 2, misma IP elástica (secret `EC2_HOST`). La anterior (6,7 GB de disco) se quedaba sin
+  espacio al descargar las 4 imágenes.
 - Secrets: `DOCKERHUB_USERNAME`, `DOCKERHUB_TOKEN`, `EC2_HOST`, `EC2_USER`, `EC2_SSH_KEY`, `DB_PASSWORD`, `S3_BUCKET`,
   `RABBITMQ_PASSWORD`. (`EFS_ID` ya no se usa.)
 - GitHub Variables opcionales: `JWT_ISSUER_URI`, `JWT_AUDIENCE`, `RABBITMQ_USER` (no son secretos; vacías → default de compose).
-- Manual en AWS: Security Group con 8081 y 15672; rutas del API Gateway `/api/compras` (→ 8080) y `/api/resumenes`,
-  `/api/resumenes/{proxy+}` (→ 8081) con el JWT Authorizer.
+- Manual en AWS: Security Group con 8081 y 15672; rutas del API Gateway `POST /api/compras` (→ 8080),
+  `POST /api/resumenes/consumir`, `GET /api/resumenes`, `GET /api/resumenes/{id}` (→ 8081), con el JWT Authorizer
+  e integraciones `http://` (con `https://` el gateway responde 503).
 
 ## Comandos útiles
 
@@ -162,7 +165,11 @@ aws s3 ls s3://$S3_BUCKET --recursive  # (en la EC2 o CloudShell) ver PDF en S3
 - `README.md`, `postman_collection.json` (requests sueltos; `baseUrl` 8080 y `baseUrlConsumidor` 8081) y
   `postman_collection_Exp2.json` (ciclo completo encadenado con validación del PDF y del flujo compra → cola → consumo;
   `baseUrl` y `baseUrlConsumidor` = API Gateway, stage `DEV`) se actualizan con cada cambio de endpoints.
-- `Guia_Exp2_CDY2204.odt`: material de estudio personal (ignorado por git, `*.odt`). Explica los conceptos cloud
-  aplicados, las pruebas con Postman y una introducción a API Gateway e IDaaS. Se mantiene sincronizada con el sistema.
-  `Guia_Exp1_CDY2204.odt` queda como referencia de Exp1.
+  `postman_collection_RabbitMQ.json` prueba la cola con la API de gestión de RabbitMQ (topología, mensajes manuales,
+  monitoreo); `rabbitPassword` solo en el environment local.
+- `Guia_Exp3_CDY2204.odt`: material de estudio personal (ignorado por git, `*.odt`). Explica el sistema de dos
+  microservicios, los conceptos (mensajería, AMQP, ack/nack, BD por servicio, seguridad), la preparación en AWS/GitHub,
+  los problemas de despliegue resueltos, el monitoreo desde la consola de RabbitMQ (crear exchange/cola/binding a mano,
+  publicar mensajes, simular fallas) y un checklist de pruebas. Se mantiene sincronizada con el sistema.
+  `Guia_Exp2_CDY2204.odt` y `Guia_Exp1_CDY2204.odt` quedan como referencia.
 - `PLAN_Exp2.md`: plan de trabajo de la refactorización (ignorado por git).
