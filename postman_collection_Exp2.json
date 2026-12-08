@@ -321,9 +321,10 @@
           "script": {
             "type": "text/javascript",
             "exec": [
-              "// Deja la cola vacía antes de comprar: repite este request hasta recibir 204",
+              "// Deja la cola vacía antes de comprar: repite este request mientras extraiga boletas (200/201).",
+              "// Con 204 la cola ya está vacía; ante cualquier otro código se detiene (evita un bucle infinito).",
               "pm.test(\"Status 200/201/204\", () => pm.expect([200, 201, 204]).to.include(pm.response.code));",
-              "if (pm.response.code !== 204) { pm.execution.setNextRequest(pm.info.requestName); }"
+              "if ([200, 201].includes(pm.response.code)) { pm.execution.setNextRequest(pm.info.requestName); }"
             ]
           }
         }
