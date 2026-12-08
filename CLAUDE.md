@@ -165,7 +165,9 @@ aws s3 ls s3://$S3_BUCKET --recursive  # (en la EC2 o CloudShell) ver PDF en S3
 - `README.md`, `postman_collection.json` (requests sueltos; `baseUrl` 8080 y `baseUrlConsumidor` 8081) y
   `postman_collection_Exp2.json` (ciclo completo encadenado con validación del PDF y del flujo compra → cola → consumo;
   `baseUrl` y `baseUrlConsumidor` = API Gateway, stage `DEV`) se actualizan con cada cambio de endpoints.
-- `Guia_Exp2_CDY2204.odt`: material de estudio personal (ignorado por git, `*.odt`). Explica los conceptos cloud
-  aplicados, las pruebas con Postman y una introducción a API Gateway e IDaaS. Se mantiene sincronizada con el sistema.
-  `Guia_Exp1_CDY2204.odt` queda como referencia de Exp1.
+- `Guia_Exp3_CDY2204.odt`: material de estudio personal (ignorado por git, `*.odt`). Explica el sistema de dos
+  microservicios, los conceptos (mensajería, AMQP, ack/nack, BD por servicio, seguridad), la preparación en AWS/GitHub,
+  los problemas de despliegue resueltos, el monitoreo desde la consola de RabbitMQ (crear exchange/cola/binding a mano,
+  publicar mensajes, simular fallas) y un checklist de pruebas. Se mantiene sincronizada con el sistema.
+  `Guia_Exp2_CDY2204.odt` y `Guia_Exp1_CDY2204.odt` quedan como referencia.
 - `PLAN_Exp2.md`: plan de trabajo de la refactorización (ignorado por git).
