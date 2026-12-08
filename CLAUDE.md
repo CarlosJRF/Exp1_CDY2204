@@ -51,7 +51,7 @@ avisar al usuario antes de actuar.
 | Consumo | Bajo demanda (`basicGet` con ack manual), una boleta por petición. Ack solo tras guardar; BD caída → nack con requeue (502); mensaje inválido → nack sin requeue (502); `codigoBoleta` repetido → ack y 200. |
 | BD del consumidor | BD `compras` en el mismo contenedor PostgreSQL, creada por `initdb/01-compras.sql`. |
 | Consola RabbitMQ | Puerto 15672 público; usuario `RABBITMQ_USER` (default `eventos`), clave del secret `RABBITMQ_PASSWORD`. 5672 solo interno. |
-| Memoria EC2 | Swap 2 GB; `-Xmx256m -XX:MaxMetaspaceSize=128m` por JVM; RabbitMQ `mem_limit: 256m` (~750 MB medidos en total). |
+| Memoria EC2 | t3.large (8 GB) + swap 2 GB; `-Xmx256m -XX:MaxMetaspaceSize=128m` por JVM; RabbitMQ `mem_limit: 256m` (~750 MB medidos en total). |
 
 ## Endpoints
 
@@ -137,16 +137,19 @@ Para que el contenedor alcance el IMDS, la instancia debe tener *Metadata respon
 - Se dispara con push a **`main`**.
 - Job `build-push` (matrix): construye y publica `<usuario>/ms-productor:latest` y `<usuario>/ms-consumidor:latest`.
 - Job `deploy`: falla si falta `RABBITMQ_PASSWORD`; copia `docker-compose.yml` e `initdb/` a `~/eventos`; asegura un swap
-  de 2 GB (recrea el `/swapfile` de 1 GB anterior; la EC2 tiene ~1 GB de RAM), instala Docker y compose si faltan
+  de 2 GB (recrea un `/swapfile` menor), instala Docker y compose si faltan
   (Ubuntu `apt-get` / Amazon Linux 2023 `dnf`), escribe `~/eventos/.env` (permisos 600) con las variables para compose,
   `down -v --remove-orphans` (reinicia BD y cola; quita el contenedor `app` de Exp2), `docker system prune -af` (libera disco antes de descargar), `docker compose pull` y `up -d`.
   No usar `sudo -E`: el `sudo-rs` de Ubuntu 26.04 lo ignora y las variables no llegan a compose.
-- EC2 actual: Ubuntu 26.04 (usuario `ubuntu`), IP elástica en el secret `EC2_HOST`.
+- EC2 actual (desde 2026-12-07): **t3.large** (8 GB RAM), Ubuntu 26.04 (usuario `ubuntu`), disco 20 GiB gp3, rol
+  `LabInstanceProfile`, hop limit 2, misma IP elástica (secret `EC2_HOST`). La anterior (6,7 GB de disco) se quedaba sin
+  espacio al descargar las 4 imágenes.
 - Secrets: `DOCKERHUB_USERNAME`, `DOCKERHUB_TOKEN`, `EC2_HOST`, `EC2_USER`, `EC2_SSH_KEY`, `DB_PASSWORD`, `S3_BUCKET`,
   `RABBITMQ_PASSWORD`. (`EFS_ID` ya no se usa.)
 - GitHub Variables opcionales: `JWT_ISSUER_URI`, `JWT_AUDIENCE`, `RABBITMQ_USER` (no son secretos; vacías → default de compose).
-- Manual en AWS: Security Group con 8081 y 15672; rutas del API Gateway `/api/compras` (→ 8080) y `/api/resumenes`,
-  `/api/resumenes/{proxy+}` (→ 8081) con el JWT Authorizer.
+- Manual en AWS: Security Group con 8081 y 15672; rutas del API Gateway `POST /api/compras` (→ 8080),
+  `POST /api/resumenes/consumir`, `GET /api/resumenes`, `GET /api/resumenes/{id}` (→ 8081), con el JWT Authorizer
+  e integraciones `http://` (con `https://` el gateway responde 503).
 
 ## Comandos útiles
 

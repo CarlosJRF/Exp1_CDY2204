@@ -148,5 +148,7 @@ GitHub Variables opcionales (no son secretos): `JWT_ISSUER_URI`, `JWT_AUDIENCE`,
 
 Configuración manual en AWS:
 - **Security Group** de la EC2: abrir los puertos **8081** (consumidor) y **15672** (consola RabbitMQ).
-- **API Gateway** (stage `DEV`): rutas `POST /api/compras` → `http://<EIP>:8080/api/compras` y
-  `ANY /api/resumenes`, `ANY /api/resumenes/{proxy+}` → `http://<EIP>:8081/...`, con el mismo JWT Authorizer.
+- **API Gateway** (stage `DEV`), con el mismo JWT Authorizer e integraciones **`http://`** (los servicios no usan TLS;
+  con `https://` el gateway responde 503):
+  `POST /api/compras` → `http://<EIP>:8080/api/compras`, `POST /api/resumenes/consumir`, `GET /api/resumenes` y
+  `GET /api/resumenes/{id}` → `http://<EIP>:8081/<misma ruta>`.
