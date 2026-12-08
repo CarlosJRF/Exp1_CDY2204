@@ -1,0 +1,1848 @@
+{
+  "info": {
+    "name": "Eventos API - Exp3 RabbitMQ (topología, cola y monitoreo)",
+    "description": "Pruebas de RabbitMQ desde Postman. Ejecutar en orden con el Collection Runner o request por request mirando la consola (http://100.61.249.100:15672).\n\n1) Conexión con la API de gestión. 2) Crea/verifica el exchange compras.exchange, la cola resumenes-compra y el binding compra.resumen, y muestra el error al redeclararlos con otro tipo. 3) Compra por el API Gateway, revisa el mensaje en la cola sin consumirlo y lo consume. 4) Publica boletas a mano (válida, repetida, inválida, incompleta, routing key equivocada). 5) Consultas y estadísticas. 6) Limpieza.\n\nRequisitos: environment local 'Eventos Exp2 - local (secreto)' con clientSecret (Azure) y rabbitPassword (valor del secret RABBITMQ_PASSWORD). Las rutas de eventos, compras y resúmenes usan OAuth 2.0 (token de Azure pedido por el pre-request de la colección); las de RabbitMQ usan Basic Auth con rabbitUser/rabbitPassword.",
+    "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
+  },
+  "auth": {
+    "type": "oauth2",
+    "oauth2": [
+      {
+        "key": "grant_type",
+        "value": "client_credentials",
+        "type": "string"
+      },
+      {
+        "key": "accessTokenUrl",
+        "value": "{{tokenUrl}}",
+        "type": "string"
+      },
+      {
+        "key": "clientId",
+        "value": "{{clientId}}",
+        "type": "string"
+      },
+      {
+        "key": "clientSecret",
+        "value": "{{clientSecret}}",
+        "type": "string"
+      },
+      {
+        "key": "scope",
+        "value": "{{scope}}",
+        "type": "string"
+      },
+      {
+        "key": "client_authentication",
+        "value": "body",
+        "type": "string"
+      },
+      {
+        "key": "tokenName",
+        "value": "Azure Eventos",
+        "type": "string"
+      },
+      {
+        "key": "accessToken",
+        "value": "{{accessToken}}",
+        "type": "string"
+      },
+      {
+        "key": "headerPrefix",
+        "value": "Bearer",
+        "type": "string"
+      },
+      {
+        "key": "addTokenTo",
+        "value": "header",
+        "type": "string"
+      }
+    ]
+  },
+  "event": [
+    {
+      "listen": "prerequest",
+      "script": {
+        "type": "text/javascript",
+        "exec": [
+          "// Obtiene un access token de Azure (client credentials) y lo reutiliza hasta que expira",
+          "const expira = Number(pm.collectionVariables.get(\"tokenExpira\") || 0);",
+          "if (pm.collectionVariables.get(\"accessToken\") && Date.now() < expira) return;",
+          "if (!pm.variables.get(\"clientSecret\")) {",
+          "  console.warn(\"Falta la variable clientSecret: importa postman_env_Exp2.local.json\");",
+          "  return;",
+          "}",
+          "pm.sendRequest({",
+          "  url: pm.variables.get(\"tokenUrl\"),",
+          "  method: \"POST\",",
+          "  header: { \"Content-Type\": \"application/x-www-form-urlencoded\" },",
+          "  body: { mode: \"urlencoded\", urlencoded: [",
+          "    { key: \"grant_type\", value: \"client_credentials\" },",
+          "    { key: \"client_id\", value: pm.variables.get(\"clientId\") },",
+          "    { key: \"client_secret\", value: pm.variables.get(\"clientSecret\") },",
+          "    { key: \"scope\", value: pm.variables.get(\"scope\") }",
+          "  ]}",
+          "}, (err, res) => {",
+          "  if (err || res.code !== 200) { console.error(\"Error al obtener token\", err || res.text()); return; }",
+          "  const t = res.json();",
+          "  pm.collectionVariables.set(\"accessToken\", t.access_token);",
+          "  pm.collectionVariables.set(\"tokenExpira\", Date.now() + (t.expires_in - 60) * 1000);",
+          "});"
+        ]
+      }
+    }
+  ],
+  "item": [
+    {
+      "name": "1 Conexión con RabbitMQ",
+      "description": "API de gestión de la consola (puerto 15672) con Basic Auth: usuario `rabbitUser` y clave `rabbitPassword` (definirla en el environment local, nunca en la colección).",
+      "item": [
+        {
+          "name": "1.1 Estado del broker",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Status 200\", () => pm.response.to.have.status(200));",
+                  "const o = pm.response.json();",
+                  "pm.test(\"RabbitMQ 4\", () => pm.expect(o.rabbitmq_version).to.match(/^4\\./));",
+                  "console.log(\"RabbitMQ\", o.rabbitmq_version, \"- mensajes en colas:\", o.queue_totals && o.queue_totals.messages);"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{rabbitApi}}/overview",
+              "host": [
+                "{{rabbitApi}}"
+              ],
+              "path": [
+                "overview"
+              ]
+            },
+            "description": "Verifica credenciales y versión. 401 = usuario o clave incorrectos (revisar `rabbitPassword`)."
+          }
+        },
+        {
+          "name": "1.2 Consola sin credenciales (401)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Status 401\", () => pm.response.to.have.status(401));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{rabbitApi}}/overview",
+              "host": [
+                "{{rabbitApi}}"
+              ],
+              "path": [
+                "overview"
+              ]
+            },
+            "description": "La consola es pública pero exige usuario y clave.",
+            "auth": {
+              "type": "noauth"
+            }
+          }
+        },
+        {
+          "name": "1.3 Usuario guest rechazado (401)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Status 401\", () => pm.response.to.have.status(401));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{rabbitApi}}/overview",
+              "host": [
+                "{{rabbitApi}}"
+              ],
+              "path": [
+                "overview"
+              ]
+            },
+            "description": "guest/guest solo funciona desde localhost: desde fuera se rechaza.",
+            "auth": {
+              "type": "basic",
+              "basic": [
+                {
+                  "key": "username",
+                  "value": "guest",
+                  "type": "string"
+                },
+                {
+                  "key": "password",
+                  "value": "guest",
+                  "type": "string"
+                }
+              ]
+            }
+          }
+        }
+      ],
+      "auth": {
+        "type": "basic",
+        "basic": [
+          {
+            "key": "username",
+            "value": "{{rabbitUser}}",
+            "type": "string"
+          },
+          {
+            "key": "password",
+            "value": "{{rabbitPassword}}",
+            "type": "string"
+          }
+        ]
+      }
+    },
+    {
+      "name": "2 Topología: exchange, cola y binding",
+      "description": "Declara a mano lo mismo que declara Spring (sección 6.3 de la guía). Declarar es idempotente: 201 si se creó, 204 si ya existía igual. Si existe con otras propiedades RabbitMQ responde 400.",
+      "item": [
+        {
+          "name": "2.1 Crear exchange compras.exchange (direct, durable)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Creado (201) o ya existía igual (204)\", () => pm.expect(pm.response.code).to.be.oneOf([201, 204]));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "PUT",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{rabbitApi}}/exchanges/%2F/{{exchange}}",
+              "host": [
+                "{{rabbitApi}}"
+              ],
+              "path": [
+                "exchanges",
+                "%2F",
+                "{{exchange}}"
+              ]
+            },
+            "description": "",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"type\": \"direct\",\n  \"durable\": true,\n  \"auto_delete\": false,\n  \"internal\": false,\n  \"arguments\": {}\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          }
+        },
+        {
+          "name": "2.2 Crear cola resumenes-compra (classic, durable)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Creada (201) o ya existía igual (204)\", () => pm.expect(pm.response.code).to.be.oneOf([201, 204]));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "PUT",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{rabbitApi}}/queues/%2F/{{cola}}",
+              "host": [
+                "{{rabbitApi}}"
+              ],
+              "path": [
+                "queues",
+                "%2F",
+                "{{cola}}"
+              ]
+            },
+            "description": "Sin argumentos = cola classic (default del vhost), igual que la declara Spring.",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"durable\": true,\n  \"auto_delete\": false,\n  \"arguments\": {}\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          }
+        },
+        {
+          "name": "2.3 Crear binding (routing key compra.resumen)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Status 201\", () => pm.response.to.have.status(201));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{rabbitApi}}/bindings/%2F/e/{{exchange}}/q/{{cola}}",
+              "host": [
+                "{{rabbitApi}}"
+              ],
+              "path": [
+                "bindings",
+                "%2F",
+                "e",
+                "{{exchange}}",
+                "q",
+                "{{cola}}"
+              ]
+            },
+            "description": "Repetirlo no duplica el binding.",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"routing_key\": \"{{routingKey}}\",\n  \"arguments\": {}\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          }
+        },
+        {
+          "name": "2.4 Verificar exchange",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Status 200\", () => pm.response.to.have.status(200));",
+                  "const x = pm.response.json();",
+                  "pm.test(\"Tipo direct\", () => pm.expect(x.type).to.eql(\"direct\"));",
+                  "pm.test(\"Durable\", () => pm.expect(x.durable).to.be.true);"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{rabbitApi}}/exchanges/%2F/{{exchange}}",
+              "host": [
+                "{{rabbitApi}}"
+              ],
+              "path": [
+                "exchanges",
+                "%2F",
+                "{{exchange}}"
+              ]
+            },
+            "description": ""
+          }
+        },
+        {
+          "name": "2.5 Verificar cola",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Status 200\", () => pm.response.to.have.status(200));",
+                  "const q = pm.response.json();",
+                  "pm.test(\"Durable\", () => pm.expect(q.durable).to.be.true);",
+                  "pm.test(\"Tipo classic\", () => pm.expect(q.type).to.eql(\"classic\"));",
+                  "pm.test(\"Sin consumidores permanentes (consumo bajo demanda)\", () => pm.expect(q.consumers).to.eql(0));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{rabbitApi}}/queues/%2F/{{cola}}",
+              "host": [
+                "{{rabbitApi}}"
+              ],
+              "path": [
+                "queues",
+                "%2F",
+                "{{cola}}"
+              ]
+            },
+            "description": ""
+          }
+        },
+        {
+          "name": "2.6 Verificar binding exchange -> cola",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Status 200\", () => pm.response.to.have.status(200));",
+                  "const b = pm.response.json().find(x => x.destination === pm.collectionVariables.get(\"cola\"));",
+                  "pm.test(\"Enlazado a la cola con compra.resumen\", () => pm.expect(b && b.routing_key).to.eql(pm.collectionVariables.get(\"routingKey\")));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{rabbitApi}}/exchanges/%2F/{{exchange}}/bindings/source",
+              "host": [
+                "{{rabbitApi}}"
+              ],
+              "path": [
+                "exchanges",
+                "%2F",
+                "{{exchange}}",
+                "bindings",
+                "source"
+              ]
+            },
+            "description": ""
+          }
+        },
+        {
+          "name": "2.7 Redeclarar la cola como quorum (400)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Status 400\", () => pm.response.to.have.status(400));",
+                  "pm.test(\"inequivalent arg x-queue-type\", () => pm.expect(pm.response.json().reason).to.include(\"inequivalent arg 'x-queue-type'\"));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "PUT",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{rabbitApi}}/queues/%2F/{{cola}}",
+              "host": [
+                "{{rabbitApi}}"
+              ],
+              "path": [
+                "queues",
+                "%2F",
+                "{{cola}}"
+              ]
+            },
+            "description": "No cambia nada: muestra el error que ve Spring (PRECONDITION_FAILED → compra/consumo 502) si la cola se crea con otro tipo.",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"durable\": true,\n  \"arguments\": { \"x-queue-type\": \"quorum\" }\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          }
+        },
+        {
+          "name": "2.8 Redeclarar el exchange como fanout (400)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Status 400\", () => pm.response.to.have.status(400));",
+                  "pm.test(\"inequivalent arg type\", () => pm.expect(pm.response.json().reason).to.include(\"inequivalent arg 'type'\"));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "PUT",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{rabbitApi}}/exchanges/%2F/{{exchange}}",
+              "host": [
+                "{{rabbitApi}}"
+              ],
+              "path": [
+                "exchanges",
+                "%2F",
+                "{{exchange}}"
+              ]
+            },
+            "description": "No cambia nada: un exchange no puede cambiar de tipo.",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"type\": \"fanout\",\n  \"durable\": true\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          }
+        },
+        {
+          "name": "2.9 Vaciar la cola (purge)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Status 204\", () => pm.response.to.have.status(204));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "DELETE",
+            "header": [],
+            "url": {
+              "raw": "{{rabbitApi}}/queues/%2F/{{cola}}/contents",
+              "host": [
+                "{{rabbitApi}}"
+              ],
+              "path": [
+                "queues",
+                "%2F",
+                "{{cola}}",
+                "contents"
+              ]
+            },
+            "description": "Borra las boletas pendientes para que el resto de la colección sea predecible."
+          }
+        }
+      ],
+      "auth": {
+        "type": "basic",
+        "basic": [
+          {
+            "key": "username",
+            "value": "{{rabbitUser}}",
+            "type": "string"
+          },
+          {
+            "key": "password",
+            "value": "{{rabbitPassword}}",
+            "type": "string"
+          }
+        ]
+      }
+    },
+    {
+      "name": "3 Compra -> cola -> consumo",
+      "description": "Flujo real por el API Gateway, revisando la cola entre cada paso.",
+      "item": [
+        {
+          "name": "3.1 Crear evento",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Status 201\", () => pm.response.to.have.status(201));",
+                  "pm.collectionVariables.set(\"eventoId\", pm.response.json().id);"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/eventos",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "eventos"
+              ]
+            },
+            "description": "",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"nombre\": \"Concierto RabbitMQ\",\n  \"fecha\": \"2026-12-20\",\n  \"precio\": 30000\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          }
+        },
+        {
+          "name": "3.2 Comprar entradas (publica la boleta)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Status 202\", () => pm.response.to.have.status(202));",
+                  "const b = pm.response.json();",
+                  "pm.test(\"Total = precio x cantidad\", () => pm.expect(Number(b.precioTotal)).to.eql(Number(b.precioUnitario) * 2));",
+                  "pm.collectionVariables.set(\"codigoBoleta\", b.codigoBoleta);"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/compras",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "compras"
+              ]
+            },
+            "description": "",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"eventoId\": {{eventoId}},\n  \"cantidad\": 2\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          }
+        },
+        {
+          "name": "3.3 Mirar la cola sin consumir (Get messages)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Status 200\", () => pm.response.to.have.status(200));",
+                  "const m = pm.response.json();",
+                  "pm.test(\"Hay 1 boleta en la cola\", () => pm.expect(m.length).to.eql(1));",
+                  "const boleta = JSON.parse(m[0].payload);",
+                  "pm.test(\"Es la boleta recién comprada\", () => pm.expect(boleta.codigoBoleta).to.eql(pm.collectionVariables.get(\"codigoBoleta\")));",
+                  "pm.test(\"Persistente (delivery_mode 2) y JSON\", () => {",
+                  "  pm.expect(m[0].properties.delivery_mode).to.eql(2);",
+                  "  pm.expect(m[0].properties.content_type).to.eql(\"application/json\");",
+                  "});",
+                  "pm.test(\"Llegó por compras.exchange con compra.resumen\", () => {",
+                  "  pm.expect(m[0].exchange).to.eql(pm.collectionVariables.get(\"exchange\"));",
+                  "  pm.expect(m[0].routing_key).to.eql(pm.collectionVariables.get(\"routingKey\"));",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{rabbitApi}}/queues/%2F/{{cola}}/get",
+              "host": [
+                "{{rabbitApi}}"
+              ],
+              "path": [
+                "queues",
+                "%2F",
+                "{{cola}}",
+                "get"
+              ]
+            },
+            "description": "ackmode ack_requeue_true: lee y devuelve el mensaje a la cola (equivale a 'Nack message requeue true' en la consola).",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"count\": 10,\n  \"ackmode\": \"ack_requeue_true\",\n  \"encoding\": \"auto\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "auth": {
+              "type": "basic",
+              "basic": [
+                {
+                  "key": "username",
+                  "value": "{{rabbitUser}}",
+                  "type": "string"
+                },
+                {
+                  "key": "password",
+                  "value": "{{rabbitPassword}}",
+                  "type": "string"
+                }
+              ]
+            }
+          }
+        },
+        {
+          "name": "3.4 Comprar con cantidad 0 (400, no publica)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Status 400\", () => pm.response.to.have.status(400));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/compras",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "compras"
+              ]
+            },
+            "description": "",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"eventoId\": {{eventoId}},\n  \"cantidad\": 0\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          }
+        },
+        {
+          "name": "3.5 Comprar evento inexistente (404, no publica)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Status 404\", () => pm.response.to.have.status(404));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/compras",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "compras"
+              ]
+            },
+            "description": "",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"eventoId\": 999999,\n  \"cantidad\": 1\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          }
+        },
+        {
+          "name": "3.6 La cola sigue con 1 boleta",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Sigue habiendo 1 mensaje\", () => pm.expect(pm.response.json().length).to.eql(1));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{rabbitApi}}/queues/%2F/{{cola}}/get",
+              "host": [
+                "{{rabbitApi}}"
+              ],
+              "path": [
+                "queues",
+                "%2F",
+                "{{cola}}",
+                "get"
+              ]
+            },
+            "description": "Las compras inválidas no llegan a la cola.",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"count\": 10,\n  \"ackmode\": \"ack_requeue_true\",\n  \"encoding\": \"auto\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "auth": {
+              "type": "basic",
+              "basic": [
+                {
+                  "key": "username",
+                  "value": "{{rabbitUser}}",
+                  "type": "string"
+                },
+                {
+                  "key": "password",
+                  "value": "{{rabbitPassword}}",
+                  "type": "string"
+                }
+              ]
+            }
+          }
+        },
+        {
+          "name": "3.7 Consumir boleta (201)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Status 201\", () => pm.response.to.have.status(201));",
+                  "const r = pm.response.json();",
+                  "pm.test(\"Registra la boleta comprada\", () => pm.expect(r.codigoBoleta).to.eql(pm.collectionVariables.get(\"codigoBoleta\")));",
+                  "pm.collectionVariables.set(\"resumenId\", r.id);"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrlConsumidor}}/api/resumenes/consumir",
+              "host": [
+                "{{baseUrlConsumidor}}"
+              ],
+              "path": [
+                "api",
+                "resumenes",
+                "consumir"
+              ]
+            },
+            "description": ""
+          }
+        },
+        {
+          "name": "3.8 La cola quedó vacía",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Sin mensajes (ack después de guardar)\", () => pm.expect(pm.response.json()).to.eql([]));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{rabbitApi}}/queues/%2F/{{cola}}/get",
+              "host": [
+                "{{rabbitApi}}"
+              ],
+              "path": [
+                "queues",
+                "%2F",
+                "{{cola}}",
+                "get"
+              ]
+            },
+            "description": "",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"count\": 10,\n  \"ackmode\": \"ack_requeue_true\",\n  \"encoding\": \"auto\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "auth": {
+              "type": "basic",
+              "basic": [
+                {
+                  "key": "username",
+                  "value": "{{rabbitUser}}",
+                  "type": "string"
+                },
+                {
+                  "key": "password",
+                  "value": "{{rabbitPassword}}",
+                  "type": "string"
+                }
+              ]
+            }
+          }
+        },
+        {
+          "name": "3.9 Consumir con cola vacía (204)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Status 204\", () => pm.response.to.have.status(204));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrlConsumidor}}/api/resumenes/consumir",
+              "host": [
+                "{{baseUrlConsumidor}}"
+              ],
+              "path": [
+                "api",
+                "resumenes",
+                "consumir"
+              ]
+            },
+            "description": ""
+          }
+        }
+      ]
+    },
+    {
+      "name": "4 Mensajes publicados a mano",
+      "description": "Postman hace de productor publicando directo en el exchange (como 'Publish message' en la consola). Demuestra que el consumidor solo lee la cola, la idempotencia y el descarte de mensajes inválidos.",
+      "item": [
+        {
+          "name": "4.1 Publicar boleta válida",
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "// Código único por ejecución para no chocar con boletas de corridas anteriores",
+                  "pm.collectionVariables.set(\"manualCodigo\", \"manual-\" + Date.now());"
+                ]
+              }
+            },
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Status 200\", () => pm.response.to.have.status(200));",
+                  "pm.test(\"Enrutada a la cola\", () => pm.expect(pm.response.json().routed).to.be.true);"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{rabbitApi}}/exchanges/%2F/{{exchange}}/publish",
+              "host": [
+                "{{rabbitApi}}"
+              ],
+              "path": [
+                "exchanges",
+                "%2F",
+                "{{exchange}}",
+                "publish"
+              ]
+            },
+            "description": "",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"routing_key\": \"{{routingKey}}\",\n  \"properties\": { \"delivery_mode\": 2, \"content_type\": \"application/json\" },\n  \"payload\": \"{\\\"codigoBoleta\\\":\\\"{{manualCodigo}}\\\",\\\"eventoId\\\":{{eventoId}},\\\"evento\\\":\\\"Publicada desde Postman\\\",\\\"fechaEvento\\\":\\\"2026-12-15\\\",\\\"cantidad\\\":3,\\\"precioUnitario\\\":25000,\\\"precioTotal\\\":75000,\\\"fechaCompra\\\":\\\"2026-12-08T10:00:00\\\"}\",\n  \"payload_encoding\": \"string\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "auth": {
+              "type": "basic",
+              "basic": [
+                {
+                  "key": "username",
+                  "value": "{{rabbitUser}}",
+                  "type": "string"
+                },
+                {
+                  "key": "password",
+                  "value": "{{rabbitPassword}}",
+                  "type": "string"
+                }
+              ]
+            }
+          }
+        },
+        {
+          "name": "4.2 Consumir boleta manual (201)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Status 201\", () => pm.response.to.have.status(201));",
+                  "const r = pm.response.json();",
+                  "pm.test(\"Es la boleta publicada a mano\", () => pm.expect(r.codigoBoleta).to.eql(pm.collectionVariables.get(\"manualCodigo\")));",
+                  "pm.collectionVariables.set(\"resumenManualId\", r.id);"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrlConsumidor}}/api/resumenes/consumir",
+              "host": [
+                "{{baseUrlConsumidor}}"
+              ],
+              "path": [
+                "api",
+                "resumenes",
+                "consumir"
+              ]
+            },
+            "description": ""
+          }
+        },
+        {
+          "name": "4.3 Publicar la misma boleta otra vez",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Enrutada a la cola\", () => pm.expect(pm.response.json().routed).to.be.true);"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{rabbitApi}}/exchanges/%2F/{{exchange}}/publish",
+              "host": [
+                "{{rabbitApi}}"
+              ],
+              "path": [
+                "exchanges",
+                "%2F",
+                "{{exchange}}",
+                "publish"
+              ]
+            },
+            "description": "",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"routing_key\": \"{{routingKey}}\",\n  \"properties\": { \"delivery_mode\": 2, \"content_type\": \"application/json\" },\n  \"payload\": \"{\\\"codigoBoleta\\\":\\\"{{manualCodigo}}\\\",\\\"eventoId\\\":{{eventoId}},\\\"evento\\\":\\\"Publicada desde Postman\\\",\\\"fechaEvento\\\":\\\"2026-12-15\\\",\\\"cantidad\\\":3,\\\"precioUnitario\\\":25000,\\\"precioTotal\\\":75000,\\\"fechaCompra\\\":\\\"2026-12-08T10:00:00\\\"}\",\n  \"payload_encoding\": \"string\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "auth": {
+              "type": "basic",
+              "basic": [
+                {
+                  "key": "username",
+                  "value": "{{rabbitUser}}",
+                  "type": "string"
+                },
+                {
+                  "key": "password",
+                  "value": "{{rabbitPassword}}",
+                  "type": "string"
+                }
+              ]
+            }
+          }
+        },
+        {
+          "name": "4.4 Consumir boleta repetida (200, sin duplicar)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Status 200 (ya registrada)\", () => pm.response.to.have.status(200));",
+                  "pm.test(\"Devuelve el mismo registro\", () => pm.expect(pm.response.json().id).to.eql(Number(pm.collectionVariables.get(\"resumenManualId\"))));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrlConsumidor}}/api/resumenes/consumir",
+              "host": [
+                "{{baseUrlConsumidor}}"
+              ],
+              "path": [
+                "api",
+                "resumenes",
+                "consumir"
+              ]
+            },
+            "description": ""
+          }
+        },
+        {
+          "name": "4.5 Publicar texto que no es JSON",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Enrutada a la cola\", () => pm.expect(pm.response.json().routed).to.be.true);"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{rabbitApi}}/exchanges/%2F/{{exchange}}/publish",
+              "host": [
+                "{{rabbitApi}}"
+              ],
+              "path": [
+                "exchanges",
+                "%2F",
+                "{{exchange}}",
+                "publish"
+              ]
+            },
+            "description": "",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"routing_key\": \"{{routingKey}}\",\n  \"properties\": { \"delivery_mode\": 2, \"content_type\": \"application/json\" },\n  \"payload\": \"hola mundo\",\n  \"payload_encoding\": \"string\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "auth": {
+              "type": "basic",
+              "basic": [
+                {
+                  "key": "username",
+                  "value": "{{rabbitUser}}",
+                  "type": "string"
+                },
+                {
+                  "key": "password",
+                  "value": "{{rabbitPassword}}",
+                  "type": "string"
+                }
+              ]
+            }
+          }
+        },
+        {
+          "name": "4.6 Consumir mensaje inválido (502)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Status 502\", () => pm.response.to.have.status(502));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrlConsumidor}}/api/resumenes/consumir",
+              "host": [
+                "{{baseUrlConsumidor}}"
+              ],
+              "path": [
+                "api",
+                "resumenes",
+                "consumir"
+              ]
+            },
+            "description": ""
+          }
+        },
+        {
+          "name": "4.7 Publicar boleta incompleta (sin precioTotal)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Enrutada a la cola\", () => pm.expect(pm.response.json().routed).to.be.true);"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{rabbitApi}}/exchanges/%2F/{{exchange}}/publish",
+              "host": [
+                "{{rabbitApi}}"
+              ],
+              "path": [
+                "exchanges",
+                "%2F",
+                "{{exchange}}",
+                "publish"
+              ]
+            },
+            "description": "",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"routing_key\": \"{{routingKey}}\",\n  \"properties\": { \"delivery_mode\": 2, \"content_type\": \"application/json\" },\n  \"payload\": \"{\\\"codigoBoleta\\\":\\\"{{manualCodigo}}-x\\\",\\\"eventoId\\\":{{eventoId}},\\\"evento\\\":\\\"Sin total\\\",\\\"fechaEvento\\\":\\\"2026-12-15\\\",\\\"cantidad\\\":1,\\\"precioUnitario\\\":25000,\\\"fechaCompra\\\":\\\"2026-12-08T10:00:00\\\"}\",\n  \"payload_encoding\": \"string\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "auth": {
+              "type": "basic",
+              "basic": [
+                {
+                  "key": "username",
+                  "value": "{{rabbitUser}}",
+                  "type": "string"
+                },
+                {
+                  "key": "password",
+                  "value": "{{rabbitPassword}}",
+                  "type": "string"
+                }
+              ]
+            }
+          }
+        },
+        {
+          "name": "4.8 Consumir boleta incompleta (502)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Status 502\", () => pm.response.to.have.status(502));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrlConsumidor}}/api/resumenes/consumir",
+              "host": [
+                "{{baseUrlConsumidor}}"
+              ],
+              "path": [
+                "api",
+                "resumenes",
+                "consumir"
+              ]
+            },
+            "description": ""
+          }
+        },
+        {
+          "name": "4.9 Los mensajes inválidos se descartaron",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Cola vacía (nack sin requeue)\", () => pm.expect(pm.response.json()).to.eql([]));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{rabbitApi}}/queues/%2F/{{cola}}/get",
+              "host": [
+                "{{rabbitApi}}"
+              ],
+              "path": [
+                "queues",
+                "%2F",
+                "{{cola}}",
+                "get"
+              ]
+            },
+            "description": "",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"count\": 10,\n  \"ackmode\": \"ack_requeue_true\",\n  \"encoding\": \"auto\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "auth": {
+              "type": "basic",
+              "basic": [
+                {
+                  "key": "username",
+                  "value": "{{rabbitUser}}",
+                  "type": "string"
+                },
+                {
+                  "key": "password",
+                  "value": "{{rabbitPassword}}",
+                  "type": "string"
+                }
+              ]
+            }
+          }
+        },
+        {
+          "name": "4.10 Publicar con routing key equivocada",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Status 200\", () => pm.response.to.have.status(200));",
+                  "pm.test(\"No enrutada (ningún binding coincide): se pierde\", () => pm.expect(pm.response.json().routed).to.be.false);"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{rabbitApi}}/exchanges/%2F/{{exchange}}/publish",
+              "host": [
+                "{{rabbitApi}}"
+              ],
+              "path": [
+                "exchanges",
+                "%2F",
+                "{{exchange}}",
+                "publish"
+              ]
+            },
+            "description": "",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"routing_key\": \"compra.otra\",\n  \"properties\": { \"delivery_mode\": 2, \"content_type\": \"application/json\" },\n  \"payload\": \"{\\\"codigoBoleta\\\":\\\"{{manualCodigo}}\\\",\\\"eventoId\\\":{{eventoId}},\\\"evento\\\":\\\"Publicada desde Postman\\\",\\\"fechaEvento\\\":\\\"2026-12-15\\\",\\\"cantidad\\\":3,\\\"precioUnitario\\\":25000,\\\"precioTotal\\\":75000,\\\"fechaCompra\\\":\\\"2026-12-08T10:00:00\\\"}\",\n  \"payload_encoding\": \"string\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "auth": {
+              "type": "basic",
+              "basic": [
+                {
+                  "key": "username",
+                  "value": "{{rabbitUser}}",
+                  "type": "string"
+                },
+                {
+                  "key": "password",
+                  "value": "{{rabbitPassword}}",
+                  "type": "string"
+                }
+              ]
+            }
+          }
+        },
+        {
+          "name": "4.11 Consumir: no llegó nada (204)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Status 204\", () => pm.response.to.have.status(204));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrlConsumidor}}/api/resumenes/consumir",
+              "host": [
+                "{{baseUrlConsumidor}}"
+              ],
+              "path": [
+                "api",
+                "resumenes",
+                "consumir"
+              ]
+            },
+            "description": ""
+          }
+        }
+      ]
+    },
+    {
+      "name": "5 Consultas y monitoreo",
+      "description": "Resúmenes registrados y estado del broker.",
+      "item": [
+        {
+          "name": "5.1 Listar resúmenes",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Status 200\", () => pm.response.to.have.status(200));",
+                  "const codigos = pm.response.json().map(r => r.codigoBoleta);",
+                  "pm.test(\"Incluye la boleta comprada\", () => pm.expect(codigos).to.include(pm.collectionVariables.get(\"codigoBoleta\")));",
+                  "pm.test(\"Incluye la boleta manual una sola vez\", () => pm.expect(codigos.filter(c => c === pm.collectionVariables.get(\"manualCodigo\")).length).to.eql(1));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrlConsumidor}}/api/resumenes",
+              "host": [
+                "{{baseUrlConsumidor}}"
+              ],
+              "path": [
+                "api",
+                "resumenes"
+              ]
+            },
+            "description": ""
+          }
+        },
+        {
+          "name": "5.2 Obtener resumen",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Status 200\", () => pm.response.to.have.status(200));",
+                  "pm.test(\"Total 2 x precio\", () => pm.expect(Number(pm.response.json().precioTotal)).to.eql(60000));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrlConsumidor}}/api/resumenes/{{resumenId}}",
+              "host": [
+                "{{baseUrlConsumidor}}"
+              ],
+              "path": [
+                "api",
+                "resumenes",
+                "{{resumenId}}"
+              ]
+            },
+            "description": ""
+          }
+        },
+        {
+          "name": "5.3 Estadísticas de la cola",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Status 200\", () => pm.response.to.have.status(200));",
+                  "const q = pm.response.json(), s = q.message_stats || {};",
+                  "console.log(`Cola ${q.name}: ready=${q.messages_ready} unacked=${q.messages_unacknowledged}`,",
+                  "  `publicados=${s.publish || 0} get(manual ack)=${s.get || 0} ack=${s.ack || 0} redelivered=${s.redeliver || 0}`);",
+                  "pm.test(\"Registra publicaciones\", () => pm.expect(s.publish || 0).to.be.above(0));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{rabbitApi}}/queues/%2F/{{cola}}",
+              "host": [
+                "{{rabbitApi}}"
+              ],
+              "path": [
+                "queues",
+                "%2F",
+                "{{cola}}"
+              ]
+            },
+            "description": "Los contadores se actualizan cada ~5 s: los valores del log (Console) pueden ir un poco atrasados.",
+            "auth": {
+              "type": "basic",
+              "basic": [
+                {
+                  "key": "username",
+                  "value": "{{rabbitUser}}",
+                  "type": "string"
+                },
+                {
+                  "key": "password",
+                  "value": "{{rabbitPassword}}",
+                  "type": "string"
+                }
+              ]
+            }
+          }
+        },
+        {
+          "name": "5.4 Conexiones de los microservicios",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Status 200\", () => pm.response.to.have.status(200));",
+                  "const c = pm.response.json();",
+                  "console.log(\"Conexiones:\", c.map(x => `${x.peer_host}:${x.peer_port} user=${x.user} canales=${x.channels}`).join(\" | \"));",
+                  "pm.test(\"Productor y consumidor conectados\", () => pm.expect(c.length).to.be.at.least(2));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{rabbitApi}}/connections",
+              "host": [
+                "{{rabbitApi}}"
+              ],
+              "path": [
+                "connections"
+              ]
+            },
+            "description": "",
+            "auth": {
+              "type": "basic",
+              "basic": [
+                {
+                  "key": "username",
+                  "value": "{{rabbitUser}}",
+                  "type": "string"
+                },
+                {
+                  "key": "password",
+                  "value": "{{rabbitPassword}}",
+                  "type": "string"
+                }
+              ]
+            }
+          }
+        }
+      ]
+    },
+    {
+      "name": "6 Limpieza",
+      "description": "Borra el evento creado (los resúmenes quedan: están en la BD compras).",
+      "item": [
+        {
+          "name": "6.1 Eliminar evento",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Status 204\", () => pm.response.to.have.status(204));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "DELETE",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/api/eventos/{{eventoId}}",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "eventos",
+                "{{eventoId}}"
+              ]
+            },
+            "description": ""
+          }
+        }
+      ]
+    }
+  ],
+  "variable": [
+    {
+      "key": "baseUrl",
+      "value": "https://2mbsffui99.execute-api.us-east-1.amazonaws.com/DEV"
+    },
+    {
+      "key": "baseUrlConsumidor",
+      "value": "https://2mbsffui99.execute-api.us-east-1.amazonaws.com/DEV"
+    },
+    {
+      "key": "rabbitApi",
+      "value": "http://100.61.249.100:15672/api"
+    },
+    {
+      "key": "rabbitUser",
+      "value": "eventos"
+    },
+    {
+      "key": "rabbitPassword",
+      "value": ""
+    },
+    {
+      "key": "exchange",
+      "value": "compras.exchange"
+    },
+    {
+      "key": "cola",
+      "value": "resumenes-compra"
+    },
+    {
+      "key": "routingKey",
+      "value": "compra.resumen"
+    },
+    {
+      "key": "eventoId",
+      "value": ""
+    },
+    {
+      "key": "codigoBoleta",
+      "value": ""
+    },
+    {
+      "key": "resumenId",
+      "value": ""
+    },
+    {
+      "key": "manualCodigo",
+      "value": ""
+    },
+    {
+      "key": "resumenManualId",
+      "value": ""
+    },
+    {
+      "key": "tokenUrl",
+      "value": "https://login.microsoftonline.com/common/oauth2/v2.0/token"
+    },
+    {
+      "key": "clientId",
+      "value": "4136d298-a33e-4e61-b0e7-56bdff1ba567"
+    },
+    {
+      "key": "scope",
+      "value": "https://Duoc9b.onmicrosoft.com/4136d298-a33e-4e61-b0e7-56bdff1ba567/.default"
+    },
+    {
+      "key": "clientSecret",
+      "value": ""
+    },
+    {
+      "key": "accessToken",
+      "value": ""
+    },
+    {
+      "key": "tokenExpira",
+      "value": ""
+    }
+  ]
+}

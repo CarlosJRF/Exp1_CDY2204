@@ -130,6 +130,11 @@ Ver la tabla: `docker compose exec db psql -U postgres -d compras -c 'select * f
   - El **Client Secret no se versiona**: va en `postman_env_Exp2.local.json` (ignorado por git), con la variable
     `clientSecret`. Importarlo en Postman y seleccionarlo como environment.
   Ejecutar con *Run collection* o `postman collection run postman_collection_Exp2.json -e postman_env_Exp2.local.json`.
+- `postman_collection_RabbitMQ.json`: pruebas de RabbitMQ (37 requests). Usa la API de gestión de la consola
+  (`rabbitApi` = `http://100.61.249.100:15672/api`, Basic Auth `rabbitUser`/`rabbitPassword`) para crear y verificar el
+  exchange, la cola y el binding, mirar mensajes sin consumirlos y publicar boletas a mano (válida, repetida, inválida,
+  routing key equivocada), y el API Gateway para comprar y consumir. `rabbitPassword` (valor del secret
+  `RABBITMQ_PASSWORD`) va en `postman_env_Exp2.local.json`, nunca en la colección.
 
 ## Despliegue
 

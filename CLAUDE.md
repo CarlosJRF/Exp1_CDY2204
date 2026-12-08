@@ -165,6 +165,8 @@ aws s3 ls s3://$S3_BUCKET --recursive  # (en la EC2 o CloudShell) ver PDF en S3
 - `README.md`, `postman_collection.json` (requests sueltos; `baseUrl` 8080 y `baseUrlConsumidor` 8081) y
   `postman_collection_Exp2.json` (ciclo completo encadenado con validación del PDF y del flujo compra → cola → consumo;
   `baseUrl` y `baseUrlConsumidor` = API Gateway, stage `DEV`) se actualizan con cada cambio de endpoints.
+  `postman_collection_RabbitMQ.json` prueba la cola con la API de gestión de RabbitMQ (topología, mensajes manuales,
+  monitoreo); `rabbitPassword` solo en el environment local.
 - `Guia_Exp3_CDY2204.odt`: material de estudio personal (ignorado por git, `*.odt`). Explica el sistema de dos
   microservicios, los conceptos (mensajería, AMQP, ack/nack, BD por servicio, seguridad), la preparación en AWS/GitHub,
   los problemas de despliegue resueltos, el monitoreo desde la consola de RabbitMQ (crear exchange/cola/binding a mano,
