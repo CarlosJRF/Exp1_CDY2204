@@ -69,11 +69,12 @@
 - [X] T027 [P] `postman_collection_Exp2.json`: crear/actualizar esperan 202; tras crear, esperar y buscar el evento por su nombre único en `GET /api/eventos` (reintento acotado con `setNextRequest`, máximo ~10 intentos) para guardar el `eventoId`; tras actualizar, esperar a que GET refleje los cambios antes de descargar el PDF
 - [X] T028 [P] `README.md`: arquitectura (tickets por cola, listener, DLQ, BD única), tabla de endpoints (202), topología, logs, simulación de errores, sin BD `compras`
 - [X] T029 [P] `CLAUDE.md`: alinear con la constitución 3.0.0 (alcance sin "listeners automáticos", decisiones, endpoints, código de ambos servicios, variables del consumidor, despliegue sin initdb, colección RabbitMQ con DLQ)
-- [ ] T030 Validación local completa según `quickstart.md` (§2–§5), incluido el caso de `S3_BUCKET` vacío
+- [X] T030 Validación local completa según `quickstart.md` (§2–§5), incluido el caso de `S3_BUCKET` vacío
   - Hecho (2026-12-13, stack aislado sin S3 ni token): topología (4 colas, DLX, bindings), listener conectado, los 5 mensajes inválidos + 1 válido sin bucket → `tickets-evento.dlq` con `x-death` (`rejected`, `tickets-evento`), 0 eventos en BD (rollback), logs por paso.
-  - Pendiente (requiere token de Azure y S3): flujo feliz POST/PUT → PDF en S3, caso 6 de boletas y colecciones Postman completas.
-- [ ] T031 Commit y push a `development`; tras la validación, merge a `main` y validación en la EC2 por API Gateway (quickstart §6) con los logs por SSH
-- [ ] T032 [P] `Guia_Exp3_CDY2204.odt` (local, ignorada): sección de tickets por cola, DLQ, errores simulados y lectura de logs
+  - Flujo feliz con token de Azure y S3, caso 6 de boletas y colecciones Postman completas: validados en la EC2 (ver T031).
+- [X] T031 Commit y push a `development`; tras la validación, merge a `main` y validación en la EC2 por API Gateway (quickstart §6) con los logs por SSH
+  - Hecho (2026-12-14): merge `ac8fea6` desplegado; `postman_collection_Exp2.json` y `postman_collection_RabbitMQ.json` (carpetas 6 y 7) pasan sin fallos contra la EC2.
+- [X] T032 [P] `Guia_Exp3_CDY2204.odt` (local, ignorada): sección de tickets por cola, DLQ, errores simulados y lectura de logs
 
 ## Phase 9: Refinamiento — demora visible del listener (2026-12-14)
 
