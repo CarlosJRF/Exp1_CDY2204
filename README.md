@@ -81,6 +81,10 @@ Body: `{"eventoId":1,"cantidad":2}` (`cantidad` ≥ 1). Respuesta 202 (la boleta
 procesa en **una transacción**: CREAR guarda el evento (ACTUALIZAR lo busca y lo modifica), genera el PDF con PDFBox y
 lo sube a S3 (`evento{id}/ticket.pdf`). Si todo sale bien el mensaje se confirma (*ack*).
 
+El ticket (`TicketPdf`) es de la empresa ficticia **Duoc Eventos**: número `DE-000001`, nombre, fecha y recinto del
+evento, detalle de la entrada con monto neto, IVA (19 %) y total, fecha y hora de emisión (o "Reemitido" tras un PUT),
+condiciones de uso y un talón con código de barras decorativo.
+
 Para la demo, el listener **espera 5 s antes de procesar** cada solicitud (`TICKETS_DEMORA_MS`, 0 la desactiva) y
 toma una a la vez (`prefetch=1`): en la consola (*Queues > tickets-evento*) se ve 1 mensaje **Unacked** y los demás
 acumulados en **Ready**, que van bajando cada ~5 s. La carpeta *6 Acumulación en la cola* de la colección de RabbitMQ
