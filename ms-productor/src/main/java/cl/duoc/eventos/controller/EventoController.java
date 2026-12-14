@@ -1,10 +1,10 @@
 package cl.duoc.eventos.controller;
 
+import cl.duoc.eventos.dto.SolicitudTicket;
 import cl.duoc.eventos.model.Evento;
 import cl.duoc.eventos.service.EventoService;
 import jakarta.validation.Valid;
 import org.springframework.http.HttpHeaders;
-import org.springframework.http.HttpStatus;
 import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.*;
@@ -31,16 +31,16 @@ public class EventoController {
         return eventos.buscar(id);
     }
 
-    /** Crea el evento y sube su ticket PDF a S3. */
+    /** Publica la solicitud de creación en la cola: el consumidor guarda el evento y genera su ticket. */
     @PostMapping
-    public ResponseEntity<Evento> crear(@Valid @RequestBody Evento evento) {
-        return ResponseEntity.status(HttpStatus.CREATED).body(eventos.crear(evento));
+    public ResponseEntity<SolicitudTicket> crear(@Valid @RequestBody Evento evento) {
+        return ResponseEntity.accepted().body(eventos.crear(evento));
     }
 
-    /** Actualiza el evento y regenera su ticket PDF en S3. */
+    /** Publica la solicitud de actualización en la cola: el consumidor actualiza el evento y regenera el ticket. */
     @PutMapping("/{id}")
-    public Evento actualizar(@PathVariable Long id, @Valid @RequestBody Evento datos) {
-        return eventos.actualizar(id, datos);
+    public ResponseEntity<SolicitudTicket> actualizar(@PathVariable Long id, @Valid @RequestBody Evento datos) {
+        return ResponseEntity.accepted().body(eventos.actualizar(id, datos));
     }
 
     /** Elimina el ticket PDF de S3 y el evento. */

@@ -12,7 +12,7 @@
 	<artifactId>resumenes</artifactId>
 	<version>0.0.1-SNAPSHOT</version>
 	<name>resumenes</name>
-	<description>Microservicio consumidor: registra las boletas de la cola en la BD compras</description>
+	<description>Microservicio consumidor: procesa las solicitudes de ticket (BD + PDF + S3) y registra las boletas de la cola</description>
 	<url/>
 	<licenses>
 		<license/>
@@ -50,6 +50,15 @@
 			<groupId>org.springframework.boot</groupId>
 			<artifactId>spring-boot-starter-amqp</artifactId>
 		</dependency>
+		<dependency>
+			<groupId>software.amazon.awssdk</groupId>
+			<artifactId>s3</artifactId>
+		</dependency>
+		<dependency>
+			<groupId>org.apache.pdfbox</groupId>
+			<artifactId>pdfbox</artifactId>
+			<version>3.0.8</version>
+		</dependency>
 
 		<dependency>
 			<groupId>org.postgresql</groupId>
@@ -77,6 +86,18 @@
 			<scope>test</scope>
 		</dependency>
 	</dependencies>
+
+	<dependencyManagement>
+		<dependencies>
+			<dependency>
+				<groupId>software.amazon.awssdk</groupId>
+				<artifactId>bom</artifactId>
+				<version>2.57.11</version>
+				<type>pom</type>
+				<scope>import</scope>
+			</dependency>
+		</dependencies>
+	</dependencyManagement>
 
 	<build>
 		<plugins>

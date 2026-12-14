@@ -35,13 +35,13 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
-      - name: Copiar docker-compose.yml e initdb/ a EC2
+      - name: Copiar docker-compose.yml a EC2
         uses: appleboy/scp-action@v1.0.0
         with:
           host: ${{ secrets.EC2_HOST }}
           username: ${{ secrets.EC2_USER }}
           key: ${{ secrets.EC2_SSH_KEY }}
-          source: docker-compose.yml,initdb
+          source: docker-compose.yml
           target: eventos
 
       - name: Desplegar en EC2

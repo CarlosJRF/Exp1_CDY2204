@@ -1,19 +1,27 @@
-# Eventos y resúmenes de compra con RabbitMQ (Exp3)
+# Eventos, tickets y resúmenes de compra con RabbitMQ y DLQ (Exp3)
 
-Dos microservicios (Java 21 + Spring Boot 4) que se comunican por una cola **RabbitMQ**, desplegados en la misma EC2:
+Dos microservicios (Java 21 + Spring Boot 4) que se comunican solo por colas **RabbitMQ**, desplegados en la misma EC2:
 
 | Microservicio | Carpeta | Puerto | Responsabilidad |
 |---------------|---------|--------|-----------------|
-| **Productor** | `ms-productor/` | 8080 | CRUD de eventos con **ticket PDF en S3** (`evento{id}/ticket.pdf`) y creación del **resumen de compra** (boleta), que se publica en la cola |
-| **Consumidor** | `ms-consumidor/` | 8081 | Extrae boletas de la cola bajo demanda y las guarda en la tabla `resumenes_compra` (BD `compras`) |
+| **Productor** | `ms-productor/` | 8080 | API de eventos: crear y actualizar **publican una solicitud de ticket** en la cola (202); consulta, borrado y descarga del PDF desde S3. Crea el **resumen de compra** (boleta) y lo publica en la cola |
+| **Consumidor** | `ms-consumidor/` | 8081 | Procesa **automáticamente** las solicitudes de ticket (guarda el evento, genera el PDF y lo sube a S3) y extrae boletas bajo demanda hacia `resumenes_compra` |
 
 ```
-cliente ─POST /api/compras─▶ ms-productor ─boleta JSON─▶ RabbitMQ (cola resumenes-compra)
-cliente ─POST /api/resumenes/consumir─▶ ms-consumidor ◀─basicGet─┘  └─▶ PostgreSQL (BD compras)
+cliente ─POST/PUT /api/eventos─▶ ms-productor ─solicitud─▶ eventos.exchange ─▶ tickets-evento ─@RabbitListener─▶ ms-consumidor
+                                                                                   │ (rechazo)                    ├─▶ PostgreSQL (eventos)
+                                                                                   ▼                              └─▶ S3 evento{id}/ticket.pdf
+                                                                 dlx.exchange ─▶ tickets-evento.dlq   (auditoría)
+
+cliente ─POST /api/compras─▶ ms-productor ─boleta─▶ compras.exchange ─▶ resumenes-compra ◀─basicGet─ ms-consumidor ─▶ resumenes_compra
+                                                                              │ (boleta inválida)
+                                                                              ▼
+                                                            dlx.exchange ─▶ resumenes-compra.dlq   (auditoría)
 ```
 
-Infraestructura en `docker-compose.yml`: `db` (PostgreSQL 16 con las BD `eventos` y `compras`), `rabbitmq`
-(`rabbitmq:4-management`, consola en el puerto **15672**), `productor` y `consumidor`.
+Infraestructura en `docker-compose.yml`: `db` (PostgreSQL 16, **una sola BD `eventos`** compartida con las tablas
+`eventos` y `resumenes_compra`), `rabbitmq` (`rabbitmq:4-management`, consola en el puerto **15672**), `productor` y
+`consumidor`.
 
 ## Endpoints del productor (puerto 8080)
 
@@ -21,14 +29,25 @@ Infraestructura en `docker-compose.yml`: `db` (PostgreSQL 16 con las BD `eventos
 |--------|----------------------------|-----------------------------------------------|-----------------------|
 | GET    | /api/eventos               | Lista los eventos                             | 200                   |
 | GET    | /api/eventos/{id}          | Obtiene un evento                             | 200 / 404             |
-| POST   | /api/eventos               | Crea un evento y sube su ticket PDF a S3      | 201 / 400 / 502       |
-| PUT    | /api/eventos/{id}          | Actualiza el evento y regenera el PDF en S3   | 200 / 400 / 404 / 502 |
+| POST   | /api/eventos               | Publica la solicitud de creación (ticket por cola) | 202 / 400 / 502  |
+| PUT    | /api/eventos/{id}          | Publica la solicitud de actualización         | 202 / 400 / 404 / 502 |
 | DELETE | /api/eventos/{id}          | Elimina el PDF de S3 y el evento              | 204 / 404 / 502       |
 | GET    | /api/eventos/{id}/ticket   | Descarga el ticket PDF desde S3               | 200 / 404 / 502       |
 
 Ejemplo de evento: `{"nombre":"Concierto Rock","fecha":"2026-12-15","precio":25000}`
 
-Si S3 falla (o `S3_BUCKET` no está configurado), la API responde **502** y no guarda cambios en la base de datos.
+POST y PUT **no** escriben en la BD ni en S3: validan el body (400), en el PUT comprueban que el evento exista (404) y
+publican una `SolicitudTicket` en la cola `tickets-evento`. Responden **202** con la solicitud (502 si RabbitMQ no la acepta):
+
+```json
+{"operacion":"CREAR","eventoId":null,"nombre":"Concierto Rock","fecha":"2026-12-15","precio":25000,
+ "solicitadoEn":"2026-12-13T10:15:30"}
+```
+
+El consumidor la procesa en segundos: el evento aparece en `GET /api/eventos` (se busca por nombre, porque el id lo
+asigna el consumidor) y el ticket se puede descargar. Hasta entonces la descarga responde 404.
+DELETE y la descarga siguen siendo síncronos: si S3 falla (o `S3_BUCKET` no está configurado) responden **502** y el
+DELETE no borra el evento de la BD.
 
 | Método | Ruta | Descripción | Respuestas |
 |--------|------|-------------|-----------|
@@ -54,12 +73,34 @@ Body: `{"eventoId":1,"cantidad":2}` (`cantidad` ≥ 1). Respuesta 202 (la boleta
 - **201**: boleta registrada (incluye `id` y `fechaRegistro`). **204**: la cola está vacía.
 - **200**: la boleta ya estaba registrada (reentrega); se retira de la cola sin duplicarla (`codigoBoleta` único).
 - **502**: RabbitMQ o la BD no disponibles. La boleta se confirma (*ack*) solo después de guardarla: si el guardado
-  falla vuelve a la cola. Un mensaje que no es una boleta válida se descarta.
+  falla vuelve a la cola. Un mensaje que no es una boleta válida se rechaza sin reencolar y va a `resumenes-compra.dlq`.
 
-## RabbitMQ
+## Procesamiento de tickets (consumidor)
 
-- Exchange directo `compras.exchange`, routing key `compra.resumen`, cola durable `resumenes-compra`. Ambos servicios
-  la declaran al conectarse (da igual cuál arranque primero).
+`TicketListener` (`@RabbitListener` sobre `tickets-evento`) recibe cada solicitud apenas llega y `TicketService` la
+procesa en **una transacción**: CREAR guarda el evento (ACTUALIZAR lo busca y lo modifica), genera el PDF con PDFBox y
+lo sube a S3 (`evento{id}/ticket.pdf`). Si todo sale bien el mensaje se confirma (*ack*).
+
+Si algo falla (JSON malformado, faltan datos, precio negativo, evento inexistente, error del PDF, S3 caído o
+`S3_BUCKET` vacío) la BD se revierte y el mensaje se **rechaza sin reencolar**: RabbitMQ lo deriva a
+`tickets-evento.dlq`. No hay reintentos.
+
+## RabbitMQ y DLQ
+
+| Exchange | Cola | Routing key | Rechazos van a |
+|----------|------|-------------|----------------|
+| `eventos.exchange` | `tickets-evento` | `evento.ticket` | `tickets-evento.dlq` |
+| `compras.exchange` | `resumenes-compra` | `compra.resumen` | `resumenes-compra.dlq` |
+| `dlx.exchange` | `tickets-evento.dlq`, `resumenes-compra.dlq` | nombre de la DLQ | — |
+
+- Las colas principales se declaran con `x-dead-letter-exchange=dlx.exchange` y `x-dead-letter-routing-key=<cola>.dlq`.
+  Ambos servicios declaran la misma topología al conectarse (da igual cuál arranque primero).
+- Las **DLQ no tienen productor ni consumidor**: las alimenta RabbitMQ y sirven de registro para auditar los fallos.
+  Cada mensaje conserva su contenido original y el header `x-death` (motivo `rejected`, cola de origen, fecha y
+  cantidad de rechazos). Se revisan en la consola (*Queues > tickets-evento.dlq > Get messages*) o con la colección
+  de Postman de RabbitMQ.
+- Si en local la cola `resumenes-compra` ya existía sin DLX (versión anterior), ejecutar `docker compose down` una vez:
+  RabbitMQ no permite redeclarar una cola con otros argumentos.
 - Consola web: `http://<host>:15672`, usuario `RABBITMQ_USER` (por defecto `eventos`) y clave `RABBITMQ_PASSWORD`.
   El usuario `guest` no se usa (solo funciona desde localhost). El puerto 5672 no se publica: solo lo usan los
   contenedores en la red interna de compose.
@@ -106,12 +147,28 @@ docker compose up -d --build
 ```
 
 Productor en `http://localhost:8080`, consumidor en `http://localhost:8081`, consola RabbitMQ en `http://localhost:15672`.
-Ver la tabla: `docker compose exec db psql -U postgres -d compras -c 'select * from resumenes_compra'`.
+Ver las tablas: `docker compose exec db psql -U postgres -d eventos -c 'select * from eventos' -c 'select * from resumenes_compra'`.
+
+### Logs de cada paso
+
+Ambos servicios escriben una línea por paso del flujo (prefijos `[TICKETS]`, `[COMPRAS]`, `[RESUMENES]`).
+En la EC2: `cd ~/eventos && sudo docker compose logs -f productor consumidor`.
+
+```
+productor  | [TICKETS] Solicitud CREAR publicada en tickets-evento: eventoId=null, nombre=Concierto Rock
+consumidor | [TICKETS] Solicitud recibida de tickets-evento: {"operacion":"CREAR",...}
+consumidor | [TICKETS] Evento guardado en BD id=1 (se confirma al terminar)
+consumidor | [TICKETS] PDF generado (964 bytes)
+consumidor | [TICKETS] PDF subido a S3 bucket=... clave=evento1/ticket.pdf
+consumidor | [TICKETS] OK: CREAR del evento id=1 completada (ack)
+consumidor | [TICKETS] RECHAZADO → DLQ tickets-evento.dlq: solicitud inválida: precio negativo: -5
+```
 
 | Variable | Uso | Default local |
 |----------|-----|---------------|
 | `RABBITMQ_HOST`, `RABBITMQ_PORT` | Broker (compose usa `rabbitmq:5672`) | `localhost` / `5672` |
 | `RABBITMQ_USER`, `RABBITMQ_PASSWORD` | Credenciales del broker | `eventos` / `eventos` en compose |
+| `S3_BUCKET`, `AWS_REGION` | Bucket y región de S3 (productor: descarga/borrado; consumidor: subida) | vacío / `us-east-1` |
 
 ## Pruebas con Postman
 
@@ -119,7 +176,8 @@ Ver la tabla: `docker compose exec db psql -U postgres -d compras -c 'select * f
   `baseUrlConsumidor` = `http://localhost:8081`).
   Usa la misma autenticación que la colección Exp2: `postman collection run postman_collection.json -e postman_env_Exp2.local.json`.
 - `postman_collection_Exp2.json`: ciclo completo encadenado a través del API Gateway (`baseUrl` = `https://2mbsffui99.execute-api.us-east-1.amazonaws.com/DEV`, stage `DEV`, que reenvía a la EC2 `http://100.61.249.100:8080`).
-  POST sin token (401) → GET sin token (401) → crear → listar → obtener → descargar PDF → actualizar → descargar PDF actualizado →
+  POST sin token (401) → GET sin token (401) → crear (202) → esperar a que el consumidor lo registre (busca por nombre) →
+  listar → obtener → descargar PDF → actualizar (202) → esperar la actualización → descargar PDF actualizado →
   vaciar cola → comprar sin token (401) → comprar (202) → cantidad 0 (400) → evento inexistente (404) → consumir sin token (401) →
   consumir (201, misma boleta) → cola vacía (204) → listar/obtener resúmenes → resumen inexistente (404) → eliminar → 404.
   `baseUrlConsumidor` apunta también al API Gateway (rutas `/api/resumenes*` hacia el puerto 8081 de la EC2).
@@ -130,11 +188,14 @@ Ver la tabla: `docker compose exec db psql -U postgres -d compras -c 'select * f
   - El **Client Secret no se versiona**: va en `postman_env_Exp2.local.json` (ignorado por git), con la variable
     `clientSecret`. Importarlo en Postman y seleccionarlo como environment.
   Ejecutar con *Run collection* o `postman collection run postman_collection_Exp2.json -e postman_env_Exp2.local.json`.
-- `postman_collection_RabbitMQ.json`: pruebas de RabbitMQ (37 requests). Usa la API de gestión de la consola
-  (`rabbitApi` = `http://100.61.249.100:15672/api`, Basic Auth `rabbitUser`/`rabbitPassword`) para crear y verificar el
-  exchange, la cola y el binding, mirar mensajes sin consumirlos y publicar boletas a mano (válida, repetida, inválida,
-  routing key equivocada), y el API Gateway para comprar y consumir. `rabbitPassword` (valor del secret
-  `RABBITMQ_PASSWORD`) va en `postman_env_Exp2.local.json`, nunca en la colección.
+- `postman_collection_RabbitMQ.json`: pruebas de RabbitMQ. Usa la API de gestión de la consola
+  (`rabbitApi` = `http://100.61.249.100:15672/api`, Basic Auth `rabbitUser`/`rabbitPassword`) para crear y verificar
+  exchanges, colas, bindings, el `dlx.exchange` y las DLQ, mirar mensajes sin consumirlos y publicar boletas a mano
+  (válida, repetida, inválida → `resumenes-compra.dlq`, routing key equivocada), y el API Gateway para crear eventos,
+  comprar y consumir. La carpeta **6 Simulación de errores → DLQ** publica 5 solicitudes de ticket inválidas (texto que
+  no es JSON, sin nombre, precio negativo, actualizar un evento inexistente, nombre con emoji que hace fallar el PDF),
+  audita `tickets-evento.dlq` (header `x-death`) y comprueba que ningún evento fallido quedó en la BD.
+  `rabbitPassword` (valor del secret `RABBITMQ_PASSWORD`) va en `postman_env_Exp2.local.json`, nunca en la colección.
 
 ## Despliegue
 
