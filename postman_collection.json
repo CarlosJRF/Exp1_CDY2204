@@ -1,7 +1,7 @@
 {
   "info": {
     "name": "Eventos API",
-    "description": "CRUD de eventos con ticket PDF en S3 (Exp2). Ejecuta las carpetas en orden.\n\nAutenticación: todas las rutas exigen un JWT de Azure (OAuth 2.0 Client Credentials). El pre-request de la colección obtiene el token. El Client Secret no se versiona: ejecutar con el environment local postman_env_Exp2.local.json (CLI: postman collection run postman_collection.json -e postman_env_Exp2.local.json).",
+    "description": "CRUD de eventos (crear y actualizar pasan por la cola tickets-evento: responden 202 y el consumidor genera el ticket PDF en S3), compras y resúmenes. Ejecuta las carpetas en orden.\n\nAutenticación: todas las rutas exigen un JWT de Azure (OAuth 2.0 Client Credentials). El pre-request de la colección obtiene el token. El Client Secret no se versiona: ejecutar con el environment local postman_env_Exp2.local.json (CLI: postman collection run postman_collection.json -e postman_env_Exp2.local.json).",
     "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
   },
   "item": [
@@ -30,27 +30,90 @@
             },
             "body": {
               "mode": "raw",
-              "raw": "{\n  \"nombre\": \"Concierto Rock\",\n  \"fecha\": \"2026-12-15\",\n  \"precio\": 25000\n}",
+              "raw": "{\n  \"nombre\": \"{{nombreEvento}}\",\n  \"fecha\": \"2026-12-15\",\n  \"precio\": 25000\n}",
               "options": {
                 "raw": {
                   "language": "json"
                 }
               }
             },
-            "description": "Crea el evento, genera su ticket PDF y lo sube a S3 (evento{id}/ticket.pdf). Guarda el id en la variable eventoId."
+            "description": "Publica una solicitud CREAR en la cola tickets-evento y responde 202 (todavía sin id). El consumidor guarda el evento, genera el PDF y lo sube a S3 (evento{id}/ticket.pdf). Si falla, la solicitud va a tickets-evento.dlq."
           },
           "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "// Nombre único: el 202 no trae el id (lo asigna el consumidor), así que el evento se busca por nombre",
+                  "pm.collectionVariables.set(\"nombreEvento\", \"Concierto Rock \" + Date.now());",
+                  "pm.collectionVariables.set(\"intentos\", 0);"
+                ]
+              }
+            },
             {
               "listen": "test",
               "script": {
                 "type": "text/javascript",
                 "exec": [
-                  "pm.test(\"Status 201\", () => pm.response.to.have.status(201));",
-                  "pm.collectionVariables.set(\"eventoId\", pm.response.json().id);"
+                  "pm.test(\"Status 202 (solicitud publicada en la cola)\", () => pm.response.to.have.status(202));",
+                  "const s = pm.response.json();",
+                  "pm.test(\"Operación CREAR sin id\", () => { pm.expect(s.operacion).to.eql(\"CREAR\"); pm.expect(s.eventoId).to.be.null; });"
                 ]
               }
             }
           ]
+        },
+        {
+          "name": "Esperar evento procesado por el consumidor",
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "// Da tiempo al consumidor para procesar la solicitud",
+                  "setTimeout(() => {}, 1500);"
+                ]
+              }
+            },
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "// Busca el evento por su nombre único; si el consumidor aún no lo procesa, repite (máximo 10 veces)",
+                  "pm.test(\"Status 200\", () => pm.response.to.have.status(200));",
+                  "const nombre = pm.collectionVariables.get(\"nombreEvento\");",
+                  "const evento = pm.response.json().find(e => e.nombre === nombre);",
+                  "const intentos = Number(pm.collectionVariables.get(\"intentos\") || 0);",
+                  "if (!evento && intentos < 10) {",
+                  "  pm.collectionVariables.set(\"intentos\", intentos + 1);",
+                  "  pm.execution.setNextRequest(pm.info.requestName);",
+                  "} else {",
+                  "  pm.test(\"El consumidor registró el evento\", () => pm.expect(evento, \"no apareció: revisar tickets-evento.dlq\").to.be.an(\"object\"));",
+                  "  if (evento) pm.collectionVariables.set(\"eventoId\", evento.id);",
+                  "  pm.collectionVariables.set(\"intentos\", 0);",
+                  "}"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/api/eventos",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "eventos"
+              ]
+            },
+            "description": "Lista los eventos hasta encontrar el creado (por nombre) y guarda su id en eventoId."
+          }
         },
         {
           "name": "Listar eventos",
@@ -164,14 +227,14 @@
             },
             "body": {
               "mode": "raw",
-              "raw": "{\n  \"nombre\": \"Concierto Rock - Nueva fecha\",\n  \"fecha\": \"2026-12-20\",\n  \"precio\": 30000\n}",
+              "raw": "{\n  \"nombre\": \"{{nombreEvento}} - Nueva fecha\",\n  \"fecha\": \"2026-12-20\",\n  \"precio\": 30000\n}",
               "options": {
                 "raw": {
                   "language": "json"
                 }
               }
             },
-            "description": "Actualiza el evento y regenera (sobrescribe) su ticket PDF en S3."
+            "description": "404 si el evento no existe. Si existe publica una solicitud ACTUALIZAR (202); el consumidor actualiza el evento y regenera (sobrescribe) el PDF en S3."
           },
           "event": [
             {
@@ -179,11 +242,68 @@
               "script": {
                 "type": "text/javascript",
                 "exec": [
-                  "pm.test(\"Status 200\", () => pm.response.to.have.status(200));"
+                  "pm.test(\"Status 202 (solicitud publicada en la cola)\", () => pm.response.to.have.status(202));",
+                  "const s = pm.response.json();",
+                  "pm.test(\"Operación ACTUALIZAR del evento\", () => {",
+                  "  pm.expect(s.operacion).to.eql(\"ACTUALIZAR\");",
+                  "  pm.expect(s.eventoId).to.eql(Number(pm.collectionVariables.get(\"eventoId\")));",
+                  "});",
+                  "pm.collectionVariables.set(\"intentos\", 0);"
                 ]
               }
             }
           ]
+        },
+        {
+          "name": "Esperar actualización procesada",
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "// Da tiempo al consumidor para procesar la solicitud",
+                  "setTimeout(() => {}, 1500);"
+                ]
+              }
+            },
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "// Repite hasta que el consumidor aplique la actualización (máximo 10 veces)",
+                  "pm.test(\"Status 200\", () => pm.response.to.have.status(200));",
+                  "const esperado = pm.collectionVariables.get(\"nombreEvento\") + \" - Nueva fecha\";",
+                  "const listo = pm.response.json().nombre === esperado;",
+                  "const intentos = Number(pm.collectionVariables.get(\"intentos\") || 0);",
+                  "if (!listo && intentos < 10) {",
+                  "  pm.collectionVariables.set(\"intentos\", intentos + 1);",
+                  "  pm.execution.setNextRequest(pm.info.requestName);",
+                  "} else {",
+                  "  pm.test(\"El consumidor aplicó la actualización\", () => pm.expect(listo, \"no se aplicó: revisar tickets-evento.dlq\").to.be.true);",
+                  "  pm.collectionVariables.set(\"intentos\", 0);",
+                  "}"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/api/eventos/{{eventoId}}",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "eventos",
+                "{{eventoId}}"
+              ]
+            },
+            "description": "Consulta el evento hasta ver los datos nuevos: entonces el PDF ya está regenerado en S3."
+          }
         },
         {
           "name": "Eliminar evento",
@@ -295,7 +415,7 @@
                 "consumir"
               ]
             },
-            "description": "Consumidor: extrae UNA boleta de la cola y la guarda en la tabla resumenes_compra (BD compras). 201 nueva, 200 ya registrada, 204 cola vacía."
+            "description": "Consumidor: extrae UNA boleta de la cola y la guarda en la tabla resumenes_compra (BD eventos). 201 nueva, 200 ya registrada, 204 cola vacía."
           }
         },
         {
@@ -622,6 +742,14 @@
     {
       "key": "tokenExpira",
       "value": ""
+    },
+    {
+      "key": "nombreEvento",
+      "value": ""
+    },
+    {
+      "key": "intentos",
+      "value": "0"
     }
   ],
   "auth": {

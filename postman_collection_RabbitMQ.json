@@ -1,7 +1,7 @@
 {
   "info": {
-    "name": "Eventos API - Exp3 RabbitMQ (topología, cola y monitoreo)",
-    "description": "Pruebas de RabbitMQ desde Postman. Ejecutar en orden con el Collection Runner o request por request mirando la consola (http://100.61.249.100:15672).\n\n1) Conexión con la API de gestión. 2) Crea/verifica el exchange compras.exchange, la cola resumenes-compra y el binding compra.resumen, y muestra el error al redeclararlos con otro tipo. 3) Compra por el API Gateway, revisa el mensaje en la cola sin consumirlo y lo consume. 4) Publica boletas a mano (válida, repetida, inválida, incompleta, routing key equivocada). 5) Consultas y estadísticas. 6) Limpieza.\n\nRequisitos: environment local 'Eventos Exp2 - local (secreto)' con clientSecret (Azure) y rabbitPassword (valor del secret RABBITMQ_PASSWORD). Las rutas de eventos, compras y resúmenes usan OAuth 2.0 (token de Azure pedido por el pre-request de la colección); las de RabbitMQ usan Basic Auth con rabbitUser/rabbitPassword.",
+    "name": "Eventos API - Exp3 RabbitMQ (topología, colas, DLQ y monitoreo)",
+    "description": "Pruebas de RabbitMQ desde Postman. Ejecutar en orden con el Collection Runner o request por request mirando la consola (http://100.61.249.100:15672).\n\n1) Conexión con la API de gestión. 2) Crea/verifica el exchange compras.exchange, la cola resumenes-compra (con su DLX) y el binding compra.resumen, verifica la cola de tickets, el dlx.exchange y las dos DLQ, y muestra el error al redeclararlos con otro tipo. 3) Compra por el API Gateway, revisa el mensaje en la cola sin consumirlo y lo consume. 4) Publica boletas a mano (válida, repetida, inválida, incompleta, routing key equivocada); las inválidas terminan en resumenes-compra.dlq. 5) Consultas y estadísticas. 6) Simulación de errores: publica solicitudes de ticket inválidas y las audita en tickets-evento.dlq (header x-death). 7) Limpieza.\n\nRequisitos: environment local 'Eventos Exp2 - local (secreto)' con clientSecret (Azure) y rabbitPassword (valor del secret RABBITMQ_PASSWORD). Las rutas de eventos, compras y resúmenes usan OAuth 2.0 (token de Azure pedido por el pre-request de la colección); las de RabbitMQ usan Basic Auth con rabbitUser/rabbitPassword.",
     "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
   },
   "auth": {
@@ -220,8 +220,8 @@
       }
     },
     {
-      "name": "2 Topología: exchange, cola y binding",
-      "description": "Declara a mano lo mismo que declara Spring (sección 6.3 de la guía). Declarar es idempotente: 201 si se creó, 204 si ya existía igual. Si existe con otras propiedades RabbitMQ responde 400.",
+      "name": "2 Topología: exchanges, colas, bindings y DLQ",
+      "description": "Declara a mano lo mismo que declara Spring (sección 6.3 de la guía). Declarar es idempotente: 201 si se creó, 204 si ya existía igual. Si existe con otras propiedades RabbitMQ responde 400. La cola resumenes-compra se declara con x-dead-letter-exchange y x-dead-letter-routing-key (igual que Spring); sin esos argumentos RabbitMQ responde 400.",
       "item": [
         {
           "name": "2.1 Crear exchange compras.exchange (direct, durable)",
@@ -268,7 +268,7 @@
           }
         },
         {
-          "name": "2.2 Crear cola resumenes-compra (classic, durable)",
+          "name": "2.2 Crear cola resumenes-compra (classic, durable, con DLX)",
           "event": [
             {
               "listen": "test",
@@ -299,10 +299,10 @@
                 "{{cola}}"
               ]
             },
-            "description": "Sin argumentos = cola classic (default del vhost), igual que la declara Spring.",
+            "description": "Mismos argumentos que declara Spring: los mensajes rechazados van por dlx.exchange a resumenes-compra.dlq.",
             "body": {
               "mode": "raw",
-              "raw": "{\n  \"durable\": true,\n  \"auto_delete\": false,\n  \"arguments\": {}\n}",
+              "raw": "{\n  \"durable\": true,\n  \"auto_delete\": false,\n  \"arguments\": {\n    \"x-dead-letter-exchange\": \"{{dlx}}\",\n    \"x-dead-letter-routing-key\": \"{{dlqResumenes}}\"\n  }\n}",
               "options": {
                 "raw": {
                   "language": "json"
@@ -403,7 +403,11 @@
                   "const q = pm.response.json();",
                   "pm.test(\"Durable\", () => pm.expect(q.durable).to.be.true);",
                   "pm.test(\"Tipo classic\", () => pm.expect(q.type).to.eql(\"classic\"));",
-                  "pm.test(\"Sin consumidores permanentes (consumo bajo demanda)\", () => pm.expect(q.consumers).to.eql(0));"
+                  "pm.test(\"Sin consumidores permanentes (consumo bajo demanda)\", () => pm.expect(q.consumers).to.eql(0));",
+                  "pm.test(\"Deriva sus rechazos a la DLQ\", () => {",
+                  "  pm.expect(q.arguments[\"x-dead-letter-exchange\"]).to.eql(pm.collectionVariables.get(\"dlx\"));",
+                  "  pm.expect(q.arguments[\"x-dead-letter-routing-key\"]).to.eql(pm.collectionVariables.get(\"dlqResumenes\"));",
+                  "});"
                 ]
               }
             }
@@ -550,7 +554,160 @@
           }
         },
         {
-          "name": "2.9 Vaciar la cola (purge)",
+          "name": "2.9 Verificar cola de tickets (consumidor automático)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Status 200\", () => pm.response.to.have.status(200));",
+                  "const q = pm.response.json();",
+                  "pm.test(\"Durable\", () => pm.expect(q.durable).to.be.true);",
+                  "pm.test(\"Deriva sus rechazos a tickets-evento.dlq\", () => {",
+                  "  pm.expect(q.arguments[\"x-dead-letter-exchange\"]).to.eql(pm.collectionVariables.get(\"dlx\"));",
+                  "  pm.expect(q.arguments[\"x-dead-letter-routing-key\"]).to.eql(pm.collectionVariables.get(\"dlqTickets\"));",
+                  "});",
+                  "pm.test(\"El listener del consumidor está conectado (1 consumidor)\", () => pm.expect(q.consumers).to.eql(1));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{rabbitApi}}/queues/%2F/{{colaTickets}}",
+              "host": [
+                "{{rabbitApi}}"
+              ],
+              "path": [
+                "queues",
+                "%2F",
+                "{{colaTickets}}"
+              ]
+            },
+            "description": "Cola principal de solicitudes de ticket: la consume el @RabbitListener del ms-consumidor apenas llega cada mensaje.",
+            "auth": {
+              "type": "basic",
+              "basic": [
+                {
+                  "key": "username",
+                  "value": "{{rabbitUser}}",
+                  "type": "string"
+                },
+                {
+                  "key": "password",
+                  "value": "{{rabbitPassword}}",
+                  "type": "string"
+                }
+              ]
+            }
+          }
+        },
+        {
+          "name": "2.10 Verificar las DLQ (sin consumidores)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Status 200\", () => pm.response.to.have.status(200));",
+                  "const colas = pm.response.json();",
+                  "[pm.collectionVariables.get(\"dlqTickets\"), pm.collectionVariables.get(\"dlqResumenes\")].forEach(n => {",
+                  "  const q = colas.find(x => x.name === n);",
+                  "  pm.test(`${n} existe y es durable`, () => { pm.expect(q).to.be.an(\"object\"); pm.expect(q.durable).to.be.true; });",
+                  "  pm.test(`${n} no tiene consumidores`, () => pm.expect(q.consumers).to.eql(0));",
+                  "  if (q) console.log(`${n}: ${q.messages} mensajes`);",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{rabbitApi}}/queues/%2F",
+              "host": [
+                "{{rabbitApi}}"
+              ],
+              "path": [
+                "queues",
+                "%2F"
+              ]
+            },
+            "description": "Las DLQ no tienen productor ni consumidor en el código: solo las alimenta RabbitMQ y se auditan aquí o en la consola.",
+            "auth": {
+              "type": "basic",
+              "basic": [
+                {
+                  "key": "username",
+                  "value": "{{rabbitUser}}",
+                  "type": "string"
+                },
+                {
+                  "key": "password",
+                  "value": "{{rabbitPassword}}",
+                  "type": "string"
+                }
+              ]
+            }
+          }
+        },
+        {
+          "name": "2.11 Verificar bindings de dlx.exchange",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Status 200\", () => pm.response.to.have.status(200));",
+                  "const b = pm.response.json().map(x => `${x.destination}:${x.routing_key}`);",
+                  "pm.test(\"dlx.exchange -> tickets-evento.dlq\", () => pm.expect(b).to.include(\"tickets-evento.dlq:tickets-evento.dlq\"));",
+                  "pm.test(\"dlx.exchange -> resumenes-compra.dlq\", () => pm.expect(b).to.include(\"resumenes-compra.dlq:resumenes-compra.dlq\"));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{rabbitApi}}/exchanges/%2F/{{dlx}}/bindings/source",
+              "host": [
+                "{{rabbitApi}}"
+              ],
+              "path": [
+                "exchanges",
+                "%2F",
+                "{{dlx}}",
+                "bindings",
+                "source"
+              ]
+            },
+            "description": "",
+            "auth": {
+              "type": "basic",
+              "basic": [
+                {
+                  "key": "username",
+                  "value": "{{rabbitUser}}",
+                  "type": "string"
+                },
+                {
+                  "key": "password",
+                  "value": "{{rabbitPassword}}",
+                  "type": "string"
+                }
+              ]
+            }
+          }
+        },
+        {
+          "name": "2.12 Vaciar la cola (purge)",
           "event": [
             {
               "listen": "test",
@@ -605,12 +762,24 @@
           "name": "3.1 Crear evento",
           "event": [
             {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "// Nombre único: el 202 no trae el id (lo asigna el consumidor), así que el evento se busca por nombre",
+                  "pm.collectionVariables.set(\"nombreEvento\", \"Concierto Rock \" + Date.now());",
+                  "pm.collectionVariables.set(\"intentos\", 0);"
+                ]
+              }
+            },
+            {
               "listen": "test",
               "script": {
                 "type": "text/javascript",
                 "exec": [
-                  "pm.test(\"Status 201\", () => pm.response.to.have.status(201));",
-                  "pm.collectionVariables.set(\"eventoId\", pm.response.json().id);"
+                  "pm.test(\"Status 202 (solicitud publicada en la cola)\", () => pm.response.to.have.status(202));",
+                  "const s = pm.response.json();",
+                  "pm.test(\"Operación CREAR sin id\", () => { pm.expect(s.operacion).to.eql(\"CREAR\"); pm.expect(s.eventoId).to.be.null; });"
                 ]
               }
             }
@@ -633,16 +802,67 @@
                 "eventos"
               ]
             },
-            "description": "",
+            "description": "Publica una solicitud CREAR en la cola tickets-evento y responde 202 (todavía sin id). El consumidor guarda el evento, genera el PDF y lo sube a S3 (evento{id}/ticket.pdf). Si falla, la solicitud va a tickets-evento.dlq.",
             "body": {
               "mode": "raw",
-              "raw": "{\n  \"nombre\": \"Concierto RabbitMQ\",\n  \"fecha\": \"2026-12-20\",\n  \"precio\": 30000\n}",
+              "raw": "{\n  \"nombre\": \"{{nombreEvento}}\",\n  \"fecha\": \"2026-12-20\",\n  \"precio\": 30000\n}",
               "options": {
                 "raw": {
                   "language": "json"
                 }
               }
             }
+          }
+        },
+        {
+          "name": "3.1b Esperar evento procesado por el consumidor",
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "// Da tiempo al consumidor para procesar la solicitud",
+                  "setTimeout(() => {}, 1500);"
+                ]
+              }
+            },
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "// Busca el evento por su nombre único; si el consumidor aún no lo procesa, repite (máximo 10 veces)",
+                  "pm.test(\"Status 200\", () => pm.response.to.have.status(200));",
+                  "const nombre = pm.collectionVariables.get(\"nombreEvento\");",
+                  "const evento = pm.response.json().find(e => e.nombre === nombre);",
+                  "const intentos = Number(pm.collectionVariables.get(\"intentos\") || 0);",
+                  "if (!evento && intentos < 10) {",
+                  "  pm.collectionVariables.set(\"intentos\", intentos + 1);",
+                  "  pm.execution.setNextRequest(pm.info.requestName);",
+                  "} else {",
+                  "  pm.test(\"El consumidor registró el evento\", () => pm.expect(evento, \"no apareció: revisar tickets-evento.dlq\").to.be.an(\"object\"));",
+                  "  if (evento) pm.collectionVariables.set(\"eventoId\", evento.id);",
+                  "  pm.collectionVariables.set(\"intentos\", 0);",
+                  "}"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/api/eventos",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "eventos"
+              ]
+            },
+            "description": "Lista los eventos hasta encontrar el creado (por nombre) y guarda su id en eventoId."
           }
         },
         {
@@ -1036,7 +1256,7 @@
     },
     {
       "name": "4 Mensajes publicados a mano",
-      "description": "Postman hace de productor publicando directo en el exchange (como 'Publish message' en la consola). Demuestra que el consumidor solo lee la cola, la idempotencia y el descarte de mensajes inválidos.",
+      "description": "Postman hace de productor publicando directo en el exchange (como 'Publish message' en la consola). Demuestra que el consumidor solo lee la cola, la idempotencia y que los mensajes inválidos se rechazan sin reencolar: RabbitMQ los deriva a resumenes-compra.dlq.",
       "item": [
         {
           "name": "4.1 Publicar boleta válida",
@@ -1414,14 +1634,14 @@
           }
         },
         {
-          "name": "4.9 Los mensajes inválidos se descartaron",
+          "name": "4.9 Los mensajes inválidos salieron de la cola",
           "event": [
             {
               "listen": "test",
               "script": {
                 "type": "text/javascript",
                 "exec": [
-                  "pm.test(\"Cola vacía (nack sin requeue)\", () => pm.expect(pm.response.json()).to.eql([]));"
+                  "pm.test(\"Cola principal vacía (nack sin requeue)\", () => pm.expect(pm.response.json()).to.eql([]));"
                 ]
               }
             }
@@ -1447,6 +1667,76 @@
               ]
             },
             "description": "",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"count\": 10,\n  \"ackmode\": \"ack_requeue_true\",\n  \"encoding\": \"auto\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "auth": {
+              "type": "basic",
+              "basic": [
+                {
+                  "key": "username",
+                  "value": "{{rabbitUser}}",
+                  "type": "string"
+                },
+                {
+                  "key": "password",
+                  "value": "{{rabbitPassword}}",
+                  "type": "string"
+                }
+              ]
+            }
+          }
+        },
+        {
+          "name": "4.9b Auditar resumenes-compra.dlq",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Status 200\", () => pm.response.to.have.status(200));",
+                  "const msgs = pm.response.json();",
+                  "pm.test(\"Las 2 boletas inválidas están en la DLQ\", () => pm.expect(msgs.length).to.be.at.least(2));",
+                  "msgs.forEach((m, i) => {",
+                  "  const d = (m.properties.headers || {})[\"x-death\"][0];",
+                  "  console.log(`DLQ #${i + 1}: reason=${d.reason} queue=${d.queue} time=${d.time} payload=${m.payload}`);",
+                  "  pm.test(`Mensaje ${i + 1} rechazado desde resumenes-compra`, () => {",
+                  "    pm.expect(d.reason).to.eql(\"rejected\");",
+                  "    pm.expect(d.queue).to.eql(pm.collectionVariables.get(\"cola\"));",
+                  "  });",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{rabbitApi}}/queues/%2F/{{dlqResumenes}}/get",
+              "host": [
+                "{{rabbitApi}}"
+              ],
+              "path": [
+                "queues",
+                "%2F",
+                "{{dlqResumenes}}",
+                "get"
+              ]
+            },
+            "description": "Lee la DLQ sin sacar los mensajes (ack_requeue_true). El header x-death lo agrega RabbitMQ: motivo, cola de origen, fecha y cantidad de rechazos.",
             "body": {
               "mode": "raw",
               "raw": "{\n  \"count\": 10,\n  \"ackmode\": \"ack_requeue_true\",\n  \"encoding\": \"auto\"\n}",
@@ -1731,11 +2021,524 @@
       ]
     },
     {
-      "name": "6 Limpieza",
-      "description": "Borra el evento creado (los resúmenes quedan: están en la BD compras).",
+      "name": "6 Simulación de errores → DLQ (tickets)",
+      "description": "Postman publica a mano solicitudes de ticket inválidas en eventos.exchange (sin pasar por la validación del productor). El listener del consumidor las rechaza sin reencolar y RabbitMQ las deriva por dlx.exchange a tickets-evento.dlq. Mirar en paralelo: docker compose logs -f consumidor (línea \"[TICKETS] RECHAZADO → DLQ\") y la consola (Queues > tickets-evento.dlq).",
       "item": [
         {
-          "name": "6.1 Eliminar evento",
+          "name": "6.1 Vaciar tickets-evento.dlq (inicio de la demo)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Status 204\", () => pm.response.to.have.status(204));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "DELETE",
+            "header": [],
+            "url": {
+              "raw": "{{rabbitApi}}/queues/%2F/{{dlqTickets}}/contents",
+              "host": [
+                "{{rabbitApi}}"
+              ],
+              "path": [
+                "queues",
+                "%2F",
+                "{{dlqTickets}}",
+                "contents"
+              ]
+            },
+            "description": "Acción manual del operador para empezar a contar desde cero (equivale a 'Purge Messages' en la consola).",
+            "auth": {
+              "type": "basic",
+              "basic": [
+                {
+                  "key": "username",
+                  "value": "{{rabbitUser}}",
+                  "type": "string"
+                },
+                {
+                  "key": "password",
+                  "value": "{{rabbitPassword}}",
+                  "type": "string"
+                }
+              ]
+            }
+          }
+        },
+        {
+          "name": "6.2 Error 1: texto que no es JSON",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Enrutada a tickets-evento\", () => pm.expect(pm.response.json().routed).to.be.true);"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{rabbitApi}}/exchanges/%2F/{{exchangeTickets}}/publish",
+              "host": [
+                "{{rabbitApi}}"
+              ],
+              "path": [
+                "exchanges",
+                "%2F",
+                "{{exchangeTickets}}",
+                "publish"
+              ]
+            },
+            "description": "Falla al leer el JSON: el mensaje no se puede convertir a solicitud.",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"routing_key\": \"{{routingKeyTickets}}\",\n  \"properties\": {\n    \"delivery_mode\": 2,\n    \"content_type\": \"application/json\"\n  },\n  \"payload\": \"esto no es json\",\n  \"payload_encoding\": \"string\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "auth": {
+              "type": "basic",
+              "basic": [
+                {
+                  "key": "username",
+                  "value": "{{rabbitUser}}",
+                  "type": "string"
+                },
+                {
+                  "key": "password",
+                  "value": "{{rabbitPassword}}",
+                  "type": "string"
+                }
+              ]
+            }
+          }
+        },
+        {
+          "name": "6.3 Error 2: solicitud sin nombre",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Enrutada a tickets-evento\", () => pm.expect(pm.response.json().routed).to.be.true);"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{rabbitApi}}/exchanges/%2F/{{exchangeTickets}}/publish",
+              "host": [
+                "{{rabbitApi}}"
+              ],
+              "path": [
+                "exchanges",
+                "%2F",
+                "{{exchangeTickets}}",
+                "publish"
+              ]
+            },
+            "description": "Falla la validación del consumidor: falta el nombre.",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"routing_key\": \"{{routingKeyTickets}}\",\n  \"properties\": {\n    \"delivery_mode\": 2,\n    \"content_type\": \"application/json\"\n  },\n  \"payload\": \"{\\\"operacion\\\":\\\"CREAR\\\",\\\"fecha\\\":\\\"2026-12-15\\\",\\\"precio\\\":1000}\",\n  \"payload_encoding\": \"string\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "auth": {
+              "type": "basic",
+              "basic": [
+                {
+                  "key": "username",
+                  "value": "{{rabbitUser}}",
+                  "type": "string"
+                },
+                {
+                  "key": "password",
+                  "value": "{{rabbitPassword}}",
+                  "type": "string"
+                }
+              ]
+            }
+          }
+        },
+        {
+          "name": "6.4 Error 3: precio negativo",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Enrutada a tickets-evento\", () => pm.expect(pm.response.json().routed).to.be.true);"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{rabbitApi}}/exchanges/%2F/{{exchangeTickets}}/publish",
+              "host": [
+                "{{rabbitApi}}"
+              ],
+              "path": [
+                "exchanges",
+                "%2F",
+                "{{exchangeTickets}}",
+                "publish"
+              ]
+            },
+            "description": "Falla la validación del consumidor: precio negativo.",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"routing_key\": \"{{routingKeyTickets}}\",\n  \"properties\": {\n    \"delivery_mode\": 2,\n    \"content_type\": \"application/json\"\n  },\n  \"payload\": \"{\\\"operacion\\\":\\\"CREAR\\\",\\\"nombre\\\":\\\"Precio malo\\\",\\\"fecha\\\":\\\"2026-12-15\\\",\\\"precio\\\":-5}\",\n  \"payload_encoding\": \"string\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "auth": {
+              "type": "basic",
+              "basic": [
+                {
+                  "key": "username",
+                  "value": "{{rabbitUser}}",
+                  "type": "string"
+                },
+                {
+                  "key": "password",
+                  "value": "{{rabbitPassword}}",
+                  "type": "string"
+                }
+              ]
+            }
+          }
+        },
+        {
+          "name": "6.5 Error 4: actualizar un evento inexistente",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Enrutada a tickets-evento\", () => pm.expect(pm.response.json().routed).to.be.true);"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{rabbitApi}}/exchanges/%2F/{{exchangeTickets}}/publish",
+              "host": [
+                "{{rabbitApi}}"
+              ],
+              "path": [
+                "exchanges",
+                "%2F",
+                "{{exchangeTickets}}",
+                "publish"
+              ]
+            },
+            "description": "Falla en el service: el evento id=999999 no existe en la BD.",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"routing_key\": \"{{routingKeyTickets}}\",\n  \"properties\": {\n    \"delivery_mode\": 2,\n    \"content_type\": \"application/json\"\n  },\n  \"payload\": \"{\\\"operacion\\\":\\\"ACTUALIZAR\\\",\\\"eventoId\\\":999999,\\\"nombre\\\":\\\"No existe\\\",\\\"fecha\\\":\\\"2026-12-15\\\",\\\"precio\\\":1000}\",\n  \"payload_encoding\": \"string\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "auth": {
+              "type": "basic",
+              "basic": [
+                {
+                  "key": "username",
+                  "value": "{{rabbitUser}}",
+                  "type": "string"
+                },
+                {
+                  "key": "password",
+                  "value": "{{rabbitPassword}}",
+                  "type": "string"
+                }
+              ]
+            }
+          }
+        },
+        {
+          "name": "6.6 Error 5: nombre con emoji (falla el PDF)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Enrutada a tickets-evento\", () => pm.expect(pm.response.json().routed).to.be.true);"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{rabbitApi}}/exchanges/%2F/{{exchangeTickets}}/publish",
+              "host": [
+                "{{rabbitApi}}"
+              ],
+              "path": [
+                "exchanges",
+                "%2F",
+                "{{exchangeTickets}}",
+                "publish"
+              ]
+            },
+            "description": "Error real del PDF: la fuente Helvetica (WinAnsi) no tiene el emoji. El evento alcanza a guardarse pero la transacción se revierte, así que no queda en la BD.",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"routing_key\": \"{{routingKeyTickets}}\",\n  \"properties\": {\n    \"delivery_mode\": 2,\n    \"content_type\": \"application/json\"\n  },\n  \"payload\": \"{\\\"operacion\\\":\\\"CREAR\\\",\\\"nombre\\\":\\\"Fiesta 🎉\\\",\\\"fecha\\\":\\\"2026-12-15\\\",\\\"precio\\\":1000}\",\n  \"payload_encoding\": \"string\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "auth": {
+              "type": "basic",
+              "basic": [
+                {
+                  "key": "username",
+                  "value": "{{rabbitUser}}",
+                  "type": "string"
+                },
+                {
+                  "key": "password",
+                  "value": "{{rabbitPassword}}",
+                  "type": "string"
+                }
+              ]
+            }
+          }
+        },
+        {
+          "name": "6.7 Auditar tickets-evento.dlq",
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "// Da tiempo al listener para procesar los 5 mensajes",
+                  "setTimeout(() => {}, 2000);"
+                ]
+              }
+            },
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Status 200\", () => pm.response.to.have.status(200));",
+                  "const msgs = pm.response.json();",
+                  "pm.test(\"Los 5 mensajes fallidos están en la DLQ\", () => pm.expect(msgs.length).to.eql(5));",
+                  "msgs.forEach((m, i) => {",
+                  "  const d = (m.properties.headers || {})[\"x-death\"][0];",
+                  "  console.log(`DLQ #${i + 1}: reason=${d.reason} queue=${d.queue} count=${d.count} time=${d.time} payload=${m.payload}`);",
+                  "  pm.test(`Mensaje ${i + 1} rechazado desde tickets-evento`, () => {",
+                  "    pm.expect(d.reason).to.eql(\"rejected\");",
+                  "    pm.expect(d.queue).to.eql(pm.collectionVariables.get(\"colaTickets\"));",
+                  "  });",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{rabbitApi}}/queues/%2F/{{dlqTickets}}/get",
+              "host": [
+                "{{rabbitApi}}"
+              ],
+              "path": [
+                "queues",
+                "%2F",
+                "{{dlqTickets}}",
+                "get"
+              ]
+            },
+            "description": "Lee la DLQ sin sacar los mensajes (ack_requeue_true). Cada mensaje conserva su contenido original y el header x-death que agrega RabbitMQ (reason=rejected, queue=tickets-evento, time, count). Ver la Console de Postman para el detalle.",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"count\": 10,\n  \"ackmode\": \"ack_requeue_true\",\n  \"encoding\": \"auto\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "auth": {
+              "type": "basic",
+              "basic": [
+                {
+                  "key": "username",
+                  "value": "{{rabbitUser}}",
+                  "type": "string"
+                },
+                {
+                  "key": "password",
+                  "value": "{{rabbitPassword}}",
+                  "type": "string"
+                }
+              ]
+            }
+          }
+        },
+        {
+          "name": "6.8 Ningún evento fallido quedó en la BD",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Status 200\", () => pm.response.to.have.status(200));",
+                  "const nombres = pm.response.json().map(e => e.nombre);",
+                  "[\"Precio malo\", \"No existe\", \"Fiesta 🎉\"].forEach(n =>",
+                  "  pm.test(`\"${n}\" no está registrado (rollback)`, () => pm.expect(nombres).to.not.include(n)));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/api/eventos",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "eventos"
+              ]
+            },
+            "description": "Los mensajes fallidos no dejan eventos a medias: el del emoji alcanzó a insertarse y se revirtió."
+          }
+        },
+        {
+          "name": "6.9 Estadísticas de tickets-evento.dlq",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Status 200\", () => pm.response.to.have.status(200));",
+                  "const q = pm.response.json();",
+                  "console.log(`DLQ ${q.name}: mensajes=${q.messages} consumidores=${q.consumers}`);",
+                  "pm.test(\"Sin consumidores (solo auditoría)\", () => pm.expect(q.consumers).to.eql(0));",
+                  "pm.test(\"Conserva los mensajes fallidos\", () => pm.expect(q.messages).to.be.at.least(5));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{rabbitApi}}/queues/%2F/{{dlqTickets}}",
+              "host": [
+                "{{rabbitApi}}"
+              ],
+              "path": [
+                "queues",
+                "%2F",
+                "{{dlqTickets}}"
+              ]
+            },
+            "description": "Los contadores se actualizan cada ~5 s.",
+            "auth": {
+              "type": "basic",
+              "basic": [
+                {
+                  "key": "username",
+                  "value": "{{rabbitUser}}",
+                  "type": "string"
+                },
+                {
+                  "key": "password",
+                  "value": "{{rabbitPassword}}",
+                  "type": "string"
+                }
+              ]
+            }
+          }
+        }
+      ]
+    },
+    {
+      "name": "7 Limpieza",
+      "description": "Borra el evento creado (los resúmenes quedan en la BD eventos; las DLQ conservan sus mensajes).",
+      "item": [
+        {
+          "name": "7.1 Eliminar evento",
           "event": [
             {
               "listen": "test",
@@ -1843,6 +2646,38 @@
     {
       "key": "tokenExpira",
       "value": ""
+    },
+    {
+      "key": "exchangeTickets",
+      "value": "eventos.exchange"
+    },
+    {
+      "key": "colaTickets",
+      "value": "tickets-evento"
+    },
+    {
+      "key": "routingKeyTickets",
+      "value": "evento.ticket"
+    },
+    {
+      "key": "dlx",
+      "value": "dlx.exchange"
+    },
+    {
+      "key": "dlqTickets",
+      "value": "tickets-evento.dlq"
+    },
+    {
+      "key": "dlqResumenes",
+      "value": "resumenes-compra.dlq"
+    },
+    {
+      "key": "nombreEvento",
+      "value": ""
+    },
+    {
+      "key": "intentos",
+      "value": "0"
     }
   ]
 }

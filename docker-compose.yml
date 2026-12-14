@@ -1,4 +1,6 @@
-# Dos microservicios (productor y consumidor) + PostgreSQL + RabbitMQ en la misma instancia
+# Dos microservicios (productor y consumidor) + PostgreSQL + RabbitMQ en la misma instancia.
+# Colas: tickets-evento y resumenes-compra, cada una con su DLQ (tickets-evento.dlq, resumenes-compra.dlq)
+# declaradas por los servicios al conectarse.
 services:
   db:
     image: postgres:16
@@ -8,9 +10,8 @@ services:
       POSTGRES_USER: postgres
       POSTGRES_PASSWORD: ${DB_PASSWORD:-postgres}
     volumes:
+      # Una sola BD "eventos" compartida por productor y consumidor
       - pgdata:/var/lib/postgresql/data
-      # Crea la BD "compras" del consumidor (solo corre con el volumen vacio, es decir, tras "down -v")
-      - ./initdb:/docker-entrypoint-initdb.d:ro
     healthcheck:
       test: ["CMD-SHELL", "pg_isready -U postgres -d eventos"]
       interval: 5s
@@ -76,15 +77,22 @@ services:
       - "8081:8081"
     environment:
       JAVA_TOOL_OPTIONS: -Xmx256m -XX:MaxMetaspaceSize=128m
-      DB_URL: jdbc:postgresql://db:5432/compras
+      DB_URL: jdbc:postgresql://db:5432/eventos
       DB_USER: postgres
       DB_PASSWORD: ${DB_PASSWORD:-postgres}
+      # El consumidor genera el PDF y lo sube a S3
+      S3_BUCKET: ${S3_BUCKET:-}
+      AWS_REGION: ${AWS_REGION:-us-east-1}
       RABBITMQ_HOST: rabbitmq
       RABBITMQ_PORT: 5672
       RABBITMQ_USER: ${RABBITMQ_USER:-eventos}
       RABBITMQ_PASSWORD: ${RABBITMQ_PASSWORD:-eventos}
       JWT_ISSUER_URI: ${JWT_ISSUER_URI:-https://login.microsoftonline.com/148bf1e2-8f3d-4711-827a-a9e38d974d65/v2.0}
       JWT_AUDIENCE: ${JWT_AUDIENCE:-4136d298-a33e-4e61-b0e7-56bdff1ba567}
+      # Solo para pruebas locales con credenciales del Learner Lab; en la EC2 quedan vacias y se usa el rol
+      AWS_ACCESS_KEY_ID: ${AWS_ACCESS_KEY_ID:-}
+      AWS_SECRET_ACCESS_KEY: ${AWS_SECRET_ACCESS_KEY:-}
+      AWS_SESSION_TOKEN: ${AWS_SESSION_TOKEN:-}
 
 volumes:
   pgdata:

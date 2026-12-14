@@ -13,6 +13,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 import cl.duoc.eventos.dto.ResumenCompra;
+import cl.duoc.eventos.dto.SolicitudTicket;
 import cl.duoc.eventos.model.Evento;
 import java.math.BigDecimal;
 import java.time.LocalDate;
@@ -54,14 +55,20 @@ class TokenValidoTest extends JwtTestSupport {
 
     @Test
     void crear() throws Exception {
-        when(eventos.crear(any())).thenReturn(new Evento());
-        mvc.perform(json(post("/api/eventos"), BODY)).andExpect(status().isCreated());
+        when(eventos.crear(any())).thenReturn(new SolicitudTicket(SolicitudTicket.CREAR, null, "Concierto Rock",
+                LocalDate.of(2026, 12, 15), new BigDecimal("25000"), LocalDateTime.now()));
+        mvc.perform(json(post("/api/eventos"), BODY))
+                .andExpect(status().isAccepted())
+                .andExpect(jsonPath("$.operacion").value("CREAR"));
     }
 
     @Test
     void actualizar() throws Exception {
-        when(eventos.actualizar(eq(1L), any())).thenReturn(new Evento());
-        mvc.perform(json(put("/api/eventos/1"), BODY)).andExpect(status().isOk());
+        when(eventos.actualizar(eq(1L), any())).thenReturn(new SolicitudTicket(SolicitudTicket.ACTUALIZAR, 1L,
+                "Concierto Rock", LocalDate.of(2026, 12, 15), new BigDecimal("25000"), LocalDateTime.now()));
+        mvc.perform(json(put("/api/eventos/1"), BODY))
+                .andExpect(status().isAccepted())
+                .andExpect(jsonPath("$.eventoId").value(1));
     }
 
     @Test
@@ -117,7 +124,7 @@ class TokenValidoTest extends JwtTestSupport {
 
     @Test
     void falloDeS3Responde502() throws Exception {
-        when(eventos.crear(any())).thenThrow(new ResponseStatusException(HttpStatus.BAD_GATEWAY, "Error S3"));
+        when(eventos.crear(any())).thenThrow(new ResponseStatusException(HttpStatus.BAD_GATEWAY, "Error RabbitMQ"));
         mvc.perform(json(post("/api/eventos"), BODY)).andExpect(status().isBadGateway());
     }
 }

@@ -5,6 +5,8 @@ import cl.duoc.resumenes.dto.BoletaMensaje;
 import cl.duoc.resumenes.model.ResumenCompra;
 import cl.duoc.resumenes.repository.ResumenCompraRepository;
 import com.rabbitmq.client.GetResponse;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.amqp.AmqpException;
 import org.springframework.amqp.rabbit.core.RabbitTemplate;
 import org.springframework.data.domain.Sort;
@@ -20,9 +22,12 @@ import java.util.Optional;
 /**
  * Consume boletas de la cola bajo demanda y las registra en la BD. Única clase del consumidor que toca RabbitMQ.
  * La boleta se confirma (ack) solo después de guardarla: si el guardado falla vuelve a la cola.
+ * Una boleta inválida se rechaza sin reencolar y RabbitMQ la deriva a resumenes-compra.dlq.
  */
 @Service
 public class ResumenCompraService {
+
+    private static final Logger log = LoggerFactory.getLogger(ResumenCompraService.class);
 
     /** Resultado de un consumo: el resumen y si se creó ahora (false = la boleta ya estaba registrada). */
     public record Consumo(ResumenCompra resumen, boolean nuevo) {
@@ -44,14 +49,19 @@ public class ResumenCompraService {
             return Optional.ofNullable(rabbit.execute(canal -> {
                 GetResponse mensaje = canal.basicGet(RabbitMQConfig.COLA, false); // sin ack automático
                 if (mensaje == null) {
+                    log.info("[RESUMENES] Cola {} vacía", RabbitMQConfig.COLA);
                     return null;
                 }
                 long tag = mensaje.getEnvelope().getDeliveryTag();
 
+                log.info("[RESUMENES] Boleta extraída de {}", RabbitMQConfig.COLA);
                 BoletaMensaje boleta = leer(mensaje.getBody());
                 if (boleta == null) {
-                    canal.basicNack(tag, false, false); // inválida: se descarta para no bloquear la cola
-                    throw new ResponseStatusException(HttpStatus.BAD_GATEWAY, "Mensaje de la cola inválido; se descartó");
+                    // inválida: nack sin reencolar para no bloquear la cola; el broker la envía a la DLQ
+                    canal.basicNack(tag, false, false);
+                    log.warn("[RESUMENES] Boleta inválida RECHAZADA → DLQ {}", RabbitMQConfig.DLQ_RESUMENES);
+                    throw new ResponseStatusException(HttpStatus.BAD_GATEWAY,
+                            "Mensaje de la cola inválido; se envió a la DLQ " + RabbitMQConfig.DLQ_RESUMENES);
                 }
 
                 Consumo consumo;
@@ -61,9 +71,12 @@ public class ResumenCompraService {
                             .orElseGet(() -> new Consumo(resumenes.saveAndFlush(ResumenCompra.desde(boleta)), true));
                 } catch (RuntimeException e) {
                     canal.basicNack(tag, false, true); // error de BD: la boleta vuelve a la cola
+                    log.warn("[RESUMENES] Error de BD con la boleta {}: vuelve a la cola ({})", boleta.codigoBoleta(), e.getMessage());
                     throw new ResponseStatusException(HttpStatus.BAD_GATEWAY, "No se pudo registrar la boleta; sigue en la cola", e);
                 }
                 canal.basicAck(tag, false);
+                log.info("[RESUMENES] Boleta {} {} (id={}, ack)", boleta.codigoBoleta(),
+                        consumo.nuevo() ? "registrada" : "ya estaba registrada", consumo.resumen().getId());
                 return consumo;
             }));
         } catch (AmqpException e) {
