@@ -142,7 +142,8 @@ ser rechazados (401); restaurar el valor y comprobar que vuelven a aceptarse.
 - **FR-008**: `docker-compose.yml` y el workflow de despliegue MUST pasar las variables de emisor y audiencia al
   contenedor.
 - **FR-009**: No se agrega autorización por roles ni scopes: cualquier token válido para la audiencia del servicio
-  tiene acceso a las 6 rutas.
+  tiene acceso a las 6 rutas. *(Reemplazado por la feature `specs/004-roles-azure`, constitución 3.1.0: las rutas
+  exigen el App role `Tickets.Descargar` o `Eventos.Gestionar`.)*
 - **FR-010**: MUST existir pruebas automatizadas que verifiquen: 401 sin token, 401 con token expirado, de otro
   emisor y de otra audiencia, y acceso correcto con token válido, sin depender del IDaaS real.
 - **FR-011**: README, CLAUDE.md y las colecciones Postman MUST documentar que todas las rutas requieren token, cómo

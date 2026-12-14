@@ -123,7 +123,22 @@ La validación ocurre en dos capas:
 |------|-----------|
 | Sin token, token mal formado, expirado, de otro emisor u otra audiencia | **401** con `WWW-Authenticate: Bearer` |
 | Azure no disponible para verificar el token | **500** (el token nunca se acepta) |
-| Token válido | la respuesta normal del endpoint |
+| Token válido **sin el rol** de la ruta | **403** con `WWW-Authenticate: Bearer error="insufficient_scope"` |
+| Token válido con el rol | la respuesta normal del endpoint |
+
+### Roles (Azure App roles)
+
+Dos *App roles* (tipo *Applications*) definidos en la app de la API llegan en el claim `roles` del token; Spring los
+usa como `ROLE_<valor>` (`authorities-claim-name=roles`, `authority-prefix=ROLE_`). **Separación estricta**:
+
+| Rol | Rutas permitidas | Cliente de Azure |
+|-----|------------------|------------------|
+| `Tickets.Descargar` | solo `GET /api/eventos/{id}/ticket` | `eventos-descargador` |
+| `Eventos.Gestionar` | todas las demás rutas del productor y del consumidor (no descarga) | el cliente actual (`4136d298…`) |
+
+El JWT Authorizer del API Gateway solo evalúa *scopes*, así que autentica (firma, emisor, audiencia) y es Spring
+Security quien aplica los roles en cada servicio. Configuración paso a paso en Azure:
+[`specs/004-roles-azure/quickstart.md`](specs/004-roles-azure/quickstart.md).
 
 El token se obtiene con OAuth 2.0 *Client Credentials*
 (`POST https://login.microsoftonline.com/common/oauth2/v2.0/token`, `grant_type=client_credentials`,
@@ -191,9 +206,12 @@ consumidor | [TICKETS] RECHAZADO → DLQ tickets-evento.dlq: solicitud inválida
   Valida el PDF (`Content-Type`, `Content-Disposition`, firma `%PDF`, que cambie tras el PUT).
   - **Autenticación**: todas las rutas exigen el JWT de Azure (ver *Seguridad*).
     La colección usa OAuth 2.0 *Client Credentials* (variables `tokenUrl`, `clientId`, `scope`); un pre-request
-    obtiene el token y lo reutiliza hasta que expira.
-  - El **Client Secret no se versiona**: va en `postman_env_Exp2.local.json` (ignorado por git), con la variable
-    `clientSecret`. Importarlo en Postman y seleccionarlo como environment.
+    obtiene **dos tokens** y los reutiliza hasta que expiran: `accessToken` (cliente gestor) para casi todo y
+    `accessTokenDescargador` (cliente descargador) para las descargas del ticket (04, 06, 09).
+  - **Roles**: los pasos `06r1`–`06r5` comprueban los 403 (el descargador no lista, crea, compra ni consume; el
+    gestor no descarga).
+  - Los **secretos no se versionan**: van en `postman_env_Exp2.local.json` (ignorado por git), con las variables
+    `clientSecret`, `clientIdDescargador` y `clientSecretDescargador`. Importarlo en Postman y seleccionarlo como environment.
   Ejecutar con *Run collection* o `postman collection run postman_collection_Exp2.json -e postman_env_Exp2.local.json`.
 - `postman_collection_RabbitMQ.json`: pruebas de RabbitMQ. Usa la API de gestión de la consola
   (`rabbitApi` = `http://100.61.249.100:15672/api`, Basic Auth `rabbitUser`/`rabbitPassword`) para crear y verificar

@@ -35,7 +35,13 @@ avisar al usuario antes de actuar.
 - Seguridad (feature `specs/001-jwt-resource-server`): todas las rutas de ambos servicios exigen un JWT de Azure (Entra ID, tenant Duoc9b,
   OAuth2 *client credentials*). Dos capas: JWT Authorizer del **API Gateway** (HTTP API, stage `DEV`,
   `https://2mbsffui99.execute-api.us-east-1.amazonaws.com/DEV`) y **Spring Security como OAuth2 Resource Server** en
-  cada servicio (protege también el acceso directo a la EC2). Sin autorización por roles/scopes (el token no los trae).
+  cada servicio (protege también el acceso directo a la EC2).
+- Roles (feature `specs/004-roles-azure`, constitución 3.1.0): 2 *App roles* de Azure (tipo Applications) en la app
+  de la API, que llegan en el claim `roles` (Spring: `authorities-claim-name=roles`, `authority-prefix=ROLE_`).
+  **Separación estricta**: `Tickets.Descargar` → solo `GET /api/eventos/{id}/ticket`; `Eventos.Gestionar` → todas las
+  demás rutas de ambos servicios (no descarga). Token válido sin el rol → **403** (`insufficient_scope`). Dos clientes
+  client credentials: el actual (`4136d298…`, gestor) y `eventos-descargador`. El JWT Authorizer del gateway solo
+  evalúa scopes: autentica, y los roles los aplica Spring. Paso a paso de Azure: `specs/004-roles-azure/quickstart.md`.
   Si Azure no responde al verificar, Spring responde 500 (decisión del usuario, sin código extra).
 
 ## Decisiones tomadas con el usuario
@@ -89,18 +95,21 @@ Body de POST/PUT de eventos: `{"nombre":"Concierto Rock","fecha":"2026-12-15","p
 `{"operacion":"CREAR","eventoId":null,"nombre":...,"fecha":...,"precio":...,"solicitadoEn":...}` (sin id: el cliente
 busca el evento por nombre en `GET /api/eventos`).
 Body de compra: `{"eventoId":1,"cantidad":2}` (`cantidad` ≥ 1).
-Todas las rutas responden además **401** sin token o con un token inválido (`WWW-Authenticate: Bearer`).
+Todas las rutas responden además **401** sin token o con un token inválido (`WWW-Authenticate: Bearer`) y **403** con un
+token válido sin el rol de la ruta (descarga: `Tickets.Descargar`; el resto: `Eventos.Gestionar`).
 
 ## Código del productor (`ms-productor/`, paquete `cl.duoc.eventos`)
 
 - `model/Evento`: entidad JPA (tabla `eventos`) con validaciones (`@NotBlank`, `@NotNull`, `@PositiveOrZero`).
 - `repository/EventoRepository`: `JpaRepository<Evento, Long>`.
 - `config/S3Config`: bean `S3Client` con la región de `AWS_REGION`, sin llaves en el código.
-- `config/SecurityConfig`: `SecurityFilterChain` stateless, sin CSRF, toda ruta autenticada con JWT; permite el dispatch
+- `config/SecurityConfig`: `SecurityFilterChain` stateless, sin CSRF; constantes `ROL_GESTOR`/`ROL_DESCARGA`;
+  `GET /api/eventos/*/ticket` → `hasRole(ROL_DESCARGA)`, el resto → `hasRole(ROL_GESTOR)`; permite el dispatch
   `ERROR` para conservar los cuerpos 400/404/502. El `JwtDecoder` lo crea el auto-config desde `issuer-uri` + `audiences`.
   Quita el `OAuth2ProtectedResourceMetadataFilter` (Spring Security 7 publicaba sin auth `/.well-known/oauth-protected-resource`).
 - Tests (`src/test/java/cl/duoc/eventos/security/`): `@WebMvcTest` (`EventoController` + `CompraController`) con JWKS
-  local (`JwtTestSupport`) y una clase por historia (`AccesoSinTokenTest`, `TokenValidoTest`, `TokenAjenoTest`).
+  local (`JwtTestSupport`, `tokenConRoles(...)`; `tokenValido()` = gestor) y una clase por historia (`AccesoSinTokenTest`,
+  `TokenValidoTest`, `TokenAjenoTest`, `RolesTest`).
   `./mvnw test`, sin Azure, BD, S3 ni RabbitMQ.
 - `service/TicketPdfService`: get/delete del PDF en S3 (la generación está en el consumidor). **Única clase del productor que toca S3.**
 - `service/EventoService`: listar/buscar; `crear`/`actualizar` publican `dto/SolicitudTicket` con `RabbitTemplate`
@@ -117,7 +126,7 @@ Todas las rutas responden además **401** sin token o con un token inválido (`W
 
 ## Código del consumidor (`ms-consumidor/`, paquete `cl.duoc.resumenes`)
 
-- `ResumenesApplication` (puerto 8081). `config/SecurityConfig` (copia del productor), `config/S3Config` (copia) y
+- `ResumenesApplication` (puerto 8081). `config/SecurityConfig` (como el del productor, todo con `ROL_GESTOR`), `config/S3Config` (copia) y
   `config/RabbitMQConfig` (misma topología, sin conversor: el JSON se lee con el `JsonMapper` de Spring Boot hacia
   `dto/BoletaMensaje` y `dto/SolicitudTicket`).
 - `model/Evento` (copia exacta de la entidad del productor, tabla `eventos`) + `repository/EventoRepository`.
@@ -132,7 +141,7 @@ Todas las rutas responden además **401** sin token o con un token inválido (`W
   RabbitTemplate envuelve en `AmqpException` lo que se lanza dentro del callback: se desenvuelve el
   `ResponseStatusException`.
 - `controller/ResumenCompraController`: `/api/resumenes`.
-- Tests (`src/test/java/cl/duoc/resumenes/security/`): mismo patrón `JwtTestSupport` que el productor.
+- Tests (`src/test/java/cl/duoc/resumenes/security/`): mismo patrón `JwtTestSupport` que el productor, con `RolesTest`.
 - Estilo: inyección por constructor, `ResponseStatusException` para errores, sin Lombok, comentarios breves en español.
 
 ## Configuración (variables de entorno)
@@ -151,7 +160,9 @@ Todas las rutas responden además **401** sin token o con un token inválido (`W
 Ambos servicios usan `DB_URL` con default `jdbc:postgresql://localhost:5432/eventos` y `S3_BUCKET`/`AWS_REGION`
 (productor: descarga/borrado; consumidor: subida). En local, compose pasa también `AWS_*` opcionales a ambos.
 
-El servicio no usa el client secret de Azure. Postman lo toma de `postman_env_Exp2.local.json` (ignorado por git).
+El servicio no usa el client secret de Azure. Postman toma `clientSecret` (gestor) y `clientIdDescargador` /
+`clientSecretDescargador` (descargador) de `postman_env_Exp2.local.json` (ignorado por git). El pre-request de las
+colecciones pide los dos tokens (`accessToken`, `accessTokenDescargador`); las descargas usan el del descargador.
 
 En la EC2 nunca se configuran access keys: las credenciales vienen del rol de la instancia (IMDS).
 Para que el contenedor alcance el IMDS, la instancia debe tener *Metadata response hop limit* = 2.
@@ -190,7 +201,8 @@ aws s3 ls s3://$S3_BUCKET --recursive  # (en la EC2 o CloudShell) ver PDF en S3
 - `README.md`, `postman_collection.json` (requests sueltos; `baseUrl` 8080 y `baseUrlConsumidor` 8081) y
   `postman_collection_Exp2.json` (ciclo completo encadenado con validación del PDF y del flujo compra → cola → consumo;
   `baseUrl` y `baseUrlConsumidor` = API Gateway, stage `DEV`) se actualizan con cada cambio de endpoints.
-  POST/PUT de eventos esperan 202 y pasos de espera buscan el evento por nombre (reintento acotado).
+  POST/PUT de eventos esperan 202 y pasos de espera buscan el evento por nombre (reintento acotado). Los pasos
+  `06r1`–`06r5` de la colección Exp2 prueban los 403 por rol.
   `postman_collection_RabbitMQ.json` prueba las colas con la API de gestión de RabbitMQ (topología con DLX/DLQ,
   mensajes manuales, monitoreo, la carpeta **6 Acumulación en la cola** (Ready/Unacked con la demora del listener) y la
   carpeta **7 Simulación de errores → DLQ** con 5 solicitudes inválidas y la auditoría de `tickets-evento.dlq`); `rabbitPassword` solo en el environment local.

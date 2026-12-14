@@ -1,20 +1,13 @@
 <!--
 Sync Impact Report
-- Versión: 2.0.0 → 3.0.0 (MAJOR)
-- Cambio: feature 003-tickets-cola-dlq. La generación del ticket pasa por la cola tickets-evento:
-  el productor publica la solicitud (202) y el consumidor crea/actualiza el evento, genera el PDF y lo
-  sube a S3. Se agregan DLQ (dead-lettering del broker) y logs de consola en cada paso.
+- Versión: 3.0.0 → 3.1.0 (MINOR)
+- Cambio: feature 004-roles-azure. Se agrega autorización por roles (App roles de Azure) a los dos
+  microservicios, requerida por las instrucciones de la Exp3 (antes fuera de alcance, spec 001 FR-009).
 - Principios modificados:
-  - I. Alcance estricto y simplicidad → POST/PUT de eventos publican en cola; listener automático de tickets.
-  - II. Dos microservicios en capas → nuevas responsabilidades (TicketListener/TicketService en el
-    consumidor; el productor solo descarga/borra en S3).
-  - III. Consistencia de los datos → una sola BD `eventos` compartida; rollback + rechazo a DLQ en el consumidor.
-- Agregado: VI. Trazabilidad de fallos (DLQ y logs).
-- Secciones modificadas: Stack (S3 y PDFBox también en el consumidor), flujo de mensajería,
-  configuración, deuda técnica.
-- Eliminado: BD `compras` (y `initdb/`).
-- Archivos a alinear (en la feature 003): CLAUDE.md, README.md, docker-compose.yml,
-  .github/workflows/deploy.yml, colecciones Postman.
+  - IV. Seguridad → se amplía con la autorización por roles (Tickets.Descargar / Eventos.Gestionar,
+    separación estricta, 403 sin el rol; el API Gateway autentica y Spring aplica los roles).
+- Secciones modificadas: flujo de trabajo (pruebas de roles), deuda técnica.
+- Archivos a alinear (en la feature 004): CLAUDE.md, README.md, colecciones Postman, guías.
 -->
 # Constitución — Microservicios de Eventos, Tickets y Resúmenes de Compra con RabbitMQ (CDY2204)
 
@@ -90,8 +83,17 @@ publicado debe perderse sin dejar registro.
   - los secretos de despliegue (incluida la clave de RabbitMQ) viven en GitHub Secrets y en el
     `.env` de la EC2 (permisos 600). El usuario `guest` de RabbitMQ no se usa.
 
+- **Autorización por roles** (feature 004): el IDaaS define 2 *App roles* (tipo Applications) en la
+  app de la API, que llegan en el claim `roles` del token y Spring usa como `ROLE_<valor>`:
+  - `Tickets.Descargar`: MUST permitir solo `GET /api/eventos/{id}/ticket`;
+  - `Eventos.Gestionar`: MUST permitir todas las demás rutas de ambos servicios y MUST NOT permitir
+    la descarga (separación estricta);
+  - un token válido sin el rol de la ruta MUST responder **403** (sin token o token inválido: 401).
+  - Los roles los aplica Spring Security en cada servicio. El JWT Authorizer del API Gateway (HTTP API)
+    solo evalúa scopes, por lo que autentica (firma, emisor, audiencia) sin revisar roles.
+
 **Razón**: centralizar la identidad en el IDaaS y no exponer secretos es la práctica cloud que
-el curso evalúa.
+el curso evalúa; los roles son un requisito explícito de la Exp3.
 
 ### V. Comportamiento del asistente (Claude)
 
@@ -174,8 +176,8 @@ el curso evalúa.
   - `Exp2` queda como referencia histórica y ya no despliega.
 - **SDD**: cada feature sigue `specify → (clarify) → plan → tasks → implement`, y MUST
   verificarse contra esta constitución en el plan.
-- **Pruebas**: cada microservicio mantiene sus pruebas de seguridad (`./mvnw test`), que corren
-  sin Azure, BD, S3 ni RabbitMQ.
+- **Pruebas**: cada microservicio mantiene sus pruebas de seguridad (`./mvnw test`), incluidas
+  las de roles (403), que corren sin Azure, BD, S3 ni RabbitMQ.
 - **Documentación**: `README.md`, `CLAUDE.md` y las colecciones Postman MUST actualizarse con
   cada cambio de endpoints o de la topología de colas.
 - **Deuda técnica conocida**: se registra como sugerencias. Solo se aborda si el usuario la
@@ -193,6 +195,8 @@ el curso evalúa.
   - Se usa `ddl-auto=update` sin migraciones (en ambos servicios sobre la misma BD).
   - Los contenedores corren como root.
   - Los listados no tienen paginación.
+  - El API Gateway no aplica los roles (solo autentica): un token del rol equivocado llega a la EC2
+    y es Spring quien responde 403.
 
 ## Governance
 
@@ -208,4 +212,4 @@ el curso evalúa.
   verificar estos principios. Toda complejidad adicional MUST justificarse y contar con la
   aprobación del usuario.
 
-**Version**: 3.0.0 | **Ratified**: 2026-11-29 | **Last Amended**: 2026-12-13
+**Version**: 3.1.0 | **Ratified**: 2026-11-29 | **Last Amended**: 2026-12-14

@@ -65,29 +65,36 @@
       "script": {
         "type": "text/javascript",
         "exec": [
-          "// Obtiene un access token de Azure (client credentials) y lo reutiliza hasta que expira",
-          "const expira = Number(pm.collectionVariables.get(\"tokenExpira\") || 0);",
-          "if (pm.collectionVariables.get(\"accessToken\") && Date.now() < expira) return;",
-          "if (!pm.variables.get(\"clientSecret\")) {",
-          "  console.warn(\"Falta la variable clientSecret: importa postman_env_Exp2.local.json\");",
-          "  return;",
+          "// Feature 004: dos clientes de Azure (client credentials), un token por rol.",
+          "//  - accessToken            -> cliente gestor (clientId / clientSecret): rol Eventos.Gestionar (todas las rutas menos la descarga)",
+          "//  - accessTokenDescargador -> cliente descargador (clientIdDescargador / clientSecretDescargador): rol Tickets.Descargar",
+          "// Cada token se reutiliza hasta 60 s antes de expirar.",
+          "function obtener(idVar, secretoVar, tokenVar, expiraVar) {",
+          "  const expira = Number(pm.collectionVariables.get(expiraVar) || 0);",
+          "  if (pm.collectionVariables.get(tokenVar) && Date.now() < expira) return;",
+          "  if (!pm.variables.get(idVar) || !pm.variables.get(secretoVar)) {",
+          "    console.warn(`Faltan ${idVar}/${secretoVar}: complétalas en postman_env_Exp2.local.json`);",
+          "    return;",
+          "  }",
+          "  pm.sendRequest({",
+          "    url: pm.variables.get(\"tokenUrl\"),",
+          "    method: \"POST\",",
+          "    header: { \"Content-Type\": \"application/x-www-form-urlencoded\" },",
+          "    body: { mode: \"urlencoded\", urlencoded: [",
+          "      { key: \"grant_type\", value: \"client_credentials\" },",
+          "      { key: \"client_id\", value: pm.variables.get(idVar) },",
+          "      { key: \"client_secret\", value: pm.variables.get(secretoVar) },",
+          "      { key: \"scope\", value: pm.variables.get(\"scope\") }",
+          "    ]}",
+          "  }, (err, res) => {",
+          "    if (err || res.code !== 200) { console.error(`Error al obtener ${tokenVar}`, err || res.text()); return; }",
+          "    const t = res.json();",
+          "    pm.collectionVariables.set(tokenVar, t.access_token);",
+          "    pm.collectionVariables.set(expiraVar, Date.now() + (t.expires_in - 60) * 1000);",
+          "  });",
           "}",
-          "pm.sendRequest({",
-          "  url: pm.variables.get(\"tokenUrl\"),",
-          "  method: \"POST\",",
-          "  header: { \"Content-Type\": \"application/x-www-form-urlencoded\" },",
-          "  body: { mode: \"urlencoded\", urlencoded: [",
-          "    { key: \"grant_type\", value: \"client_credentials\" },",
-          "    { key: \"client_id\", value: pm.variables.get(\"clientId\") },",
-          "    { key: \"client_secret\", value: pm.variables.get(\"clientSecret\") },",
-          "    { key: \"scope\", value: pm.variables.get(\"scope\") }",
-          "  ]}",
-          "}, (err, res) => {",
-          "  if (err || res.code !== 200) { console.error(\"Error al obtener token\", err || res.text()); return; }",
-          "  const t = res.json();",
-          "  pm.collectionVariables.set(\"accessToken\", t.access_token);",
-          "  pm.collectionVariables.set(\"tokenExpira\", Date.now() + (t.expires_in - 60) * 1000);",
-          "});"
+          "obtener(\"clientId\", \"clientSecret\", \"accessToken\", \"tokenExpira\");",
+          "obtener(\"clientIdDescargador\", \"clientSecretDescargador\", \"accessTokenDescargador\", \"tokenExpiraDescargador\");"
         ]
       }
     }
@@ -2977,6 +2984,15 @@
     },
     {
       "key": "tokenExpira",
+      "value": ""
+    },
+    {
+      "key": "accessTokenDescargador",
+      "value": "",
+      "description": "Token del cliente descargador (rol Tickets.Descargar). Lo llena el pre-request."
+    },
+    {
+      "key": "tokenExpiraDescargador",
       "value": ""
     },
     {

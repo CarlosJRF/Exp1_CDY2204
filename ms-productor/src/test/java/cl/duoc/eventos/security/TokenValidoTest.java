@@ -19,6 +19,7 @@ import java.math.BigDecimal;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.util.List;
+import cl.duoc.eventos.config.SecurityConfig;
 import org.junit.jupiter.api.Test;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpStatus;
@@ -79,7 +80,8 @@ class TokenValidoTest extends JwtTestSupport {
     @Test
     void descargarTicket() throws Exception {
         when(eventos.descargarTicket(1L)).thenReturn("%PDF-1.6".getBytes());
-        mvc.perform(conToken(get("/api/eventos/1/ticket")))
+        mvc.perform(get("/api/eventos/1/ticket").header(HttpHeaders.AUTHORIZATION,
+                        bearer(tokenConRoles(SecurityConfig.ROL_DESCARGA))))
                 .andExpect(status().isOk())
                 .andExpect(content().contentType(MediaType.APPLICATION_PDF));
     }
