@@ -56,6 +56,7 @@ avisar al usuario antes de actuar.
 | Cola | RabbitMQ 4 (`rabbitmq:4-management`). Tickets: `eventos.exchange` / `evento.ticket` / `tickets-evento`. Compras: `compras.exchange` / `compra.resumen` / `resumenes-compra`. Ambas colas con `x-dead-letter-exchange=dlx.exchange` y `x-dead-letter-routing-key=<cola>.dlq`. |
 | DLQ | `dlx.exchange` (direct) → `tickets-evento.dlq` y `resumenes-compra.dlq`, durables, sin productor ni consumidor: auditoría por consola/API de gestión (header `x-death`). Errores simulados = mensajes inválidos publicados a mano desde Postman. Sin reintentos. |
 | Consumo de tickets | Automático: `@RabbitListener`, `acknowledge-mode=auto`, `default-requeue-rejected=false`, `prefetch=1`; cualquier error → `AmqpRejectAndDontRequeueException`. |
+| Demora del listener | Para la demo (como el ejemplo del curso `msrabbitmq`): `TicketListener` espera `app.tickets.demora-ms` (`TICKETS_DEMORA_MS`, default 5000, 0 = sin demora) antes de procesar, fuera de la transacción: en la consola se ve Unacked + Ready acumulado. Sin endpoints de pausar/reanudar. |
 | Logs | SLF4J por paso (`[TICKETS]`, `[COMPRAS]`, `[RESUMENES]`), WARN en rechazos. Se silencian el stack trace de `ConditionalRejectingErrorHandler` y los avisos de fuentes de PDFBox. |
 | Compra | `POST /api/compras` calcula la boleta (UUID, evento, fecha, cantidad, precio unitario, total, fecha de compra), la publica y responde 202. El productor **no** la guarda. |
 | Consumo de boletas | Bajo demanda (`basicGet` con ack manual), una boleta por petición. Ack solo tras guardar; BD caída → nack con requeue (502); mensaje inválido → nack sin requeue → `resumenes-compra.dlq` (502); `codigoBoleta` repetido → ack y 200. |
@@ -123,7 +124,7 @@ Todas las rutas responden además **401** sin token o con un token inválido (`W
 - `model/ResumenCompra`: entidad (tabla `resumenes_compra`, `codigoBoleta` único, sin FK al evento).
 - `repository/ResumenCompraRepository` (`findByCodigoBoleta`).
 - `dto/SolicitudTicket`: record + `error()` (revalida: el mensaje puede venir publicado a mano).
-- `listener/TicketListener`: `@RabbitListener(tickets-evento)`, lee el `Message` con el `JsonMapper`, valida y delega;
+- `listener/TicketListener`: `@RabbitListener(tickets-evento)`, espera la demora, lee el `Message` con el `JsonMapper`, valida y delega;
   ante cualquier error loguea `RECHAZADO → DLQ` y lanza `AmqpRejectAndDontRequeueException`.
 - `service/TicketService`: `@Transactional procesar()`: guarda/actualiza el evento (`saveAndFlush`), genera el PDF
   (PDFBox) y lo sube a S3; si algo falla, rollback. **Única clase del consumidor que toca S3.**
@@ -145,6 +146,7 @@ Todas las rutas responden además **401** sin token o con un token inválido (`W
 | `JWT_AUDIENCE` | Audiencia esperada del JWT | `4136d298-a33e-4e61-b0e7-56bdff1ba567` |
 | `RABBITMQ_HOST`, `RABBITMQ_PORT` | Broker (ambos servicios) | `localhost` / `5672` (compose: `rabbitmq`) |
 | `RABBITMQ_USER`, `RABBITMQ_PASSWORD` | Credenciales del broker | `guest` fuera de compose; `eventos`/`eventos` en compose |
+| `TICKETS_DEMORA_MS` | Demora del listener de tickets antes de procesar (solo consumidor) | `5000` |
 
 Ambos servicios usan `DB_URL` con default `jdbc:postgresql://localhost:5432/eventos` y `S3_BUCKET`/`AWS_REGION`
 (productor: descarga/borrado; consumidor: subida). En local, compose pasa también `AWS_*` opcionales a ambos.
@@ -190,8 +192,8 @@ aws s3 ls s3://$S3_BUCKET --recursive  # (en la EC2 o CloudShell) ver PDF en S3
   `baseUrl` y `baseUrlConsumidor` = API Gateway, stage `DEV`) se actualizan con cada cambio de endpoints.
   POST/PUT de eventos esperan 202 y pasos de espera buscan el evento por nombre (reintento acotado).
   `postman_collection_RabbitMQ.json` prueba las colas con la API de gestión de RabbitMQ (topología con DLX/DLQ,
-  mensajes manuales, monitoreo y la carpeta **6 Simulación de errores → DLQ** con 5 solicitudes inválidas y la
-  auditoría de `tickets-evento.dlq`); `rabbitPassword` solo en el environment local.
+  mensajes manuales, monitoreo, la carpeta **6 Acumulación en la cola** (Ready/Unacked con la demora del listener) y la
+  carpeta **7 Simulación de errores → DLQ** con 5 solicitudes inválidas y la auditoría de `tickets-evento.dlq`); `rabbitPassword` solo en el environment local.
 - `Guia_Exp3_CDY2204.odt`: material de estudio personal (ignorado por git, `*.odt`). Explica el sistema de dos
   microservicios, los conceptos (mensajería, AMQP, ack/nack, BD por servicio, seguridad), la preparación en AWS/GitHub,
   los problemas de despliegue resueltos, el monitoreo desde la consola de RabbitMQ (crear exchange/cola/binding a mano,
