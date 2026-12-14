@@ -128,6 +128,10 @@ Todas las rutas responden además **401** sin token o con un token inválido (`W
   ante cualquier error loguea `RECHAZADO → DLQ` y lanza `AmqpRejectAndDontRequeueException`.
 - `service/TicketService`: `@Transactional procesar()`: guarda/actualiza el evento (`saveAndFlush`), genera el PDF
   (PDFBox) y lo sube a S3; si algo falla, rollback. **Única clase del consumidor que toca S3.**
+- `service/TicketPdf`: dibuja el ticket (empresa ficticia "Duoc Eventos"): marco, franja, número `DE-000001`, datos
+  del evento, detalle con neto/IVA 19%/total (precio con IVA incluido), emisión o reemisión (PUT), condiciones y talón
+  con código de barras decorativo. Solo fuentes Standard14: un emoji sigue fallando (error simulado → DLQ).
+  Test sin Spring: `service/TicketPdfTest` (deja `target/ticket-ejemplo.pdf`).
 - `service/ResumenCompraService`: `consumir()` con `rabbitTemplate.execute` + `basicGet(COLA, false)`; `listar`, `buscar`.
   RabbitTemplate envuelve en `AmqpException` lo que se lanza dentro del callback: se desenvuelve el
   `ResponseStatusException`.

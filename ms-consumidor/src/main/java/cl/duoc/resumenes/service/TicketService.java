@@ -3,11 +3,6 @@ package cl.duoc.resumenes.service;
 import cl.duoc.resumenes.dto.SolicitudTicket;
 import cl.duoc.resumenes.model.Evento;
 import cl.duoc.resumenes.repository.EventoRepository;
-import org.apache.pdfbox.pdmodel.PDDocument;
-import org.apache.pdfbox.pdmodel.PDPage;
-import org.apache.pdfbox.pdmodel.PDPageContentStream;
-import org.apache.pdfbox.pdmodel.font.PDType1Font;
-import org.apache.pdfbox.pdmodel.font.Standard14Fonts;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Value;
@@ -15,12 +10,6 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import software.amazon.awssdk.core.sync.RequestBody;
 import software.amazon.awssdk.services.s3.S3Client;
-
-import java.io.ByteArrayOutputStream;
-import java.io.IOException;
-import java.io.UncheckedIOException;
-import java.time.LocalDateTime;
-import java.util.List;
 
 /**
  * Procesa una solicitud de ticket: guarda (o actualiza) el evento, genera el PDF en memoria con PDFBox y lo sube
@@ -59,7 +48,7 @@ public class TicketService {
         log.info("[TICKETS] Evento {} en BD id={} (se confirma al terminar)",
                 SolicitudTicket.CREAR.equals(solicitud.operacion()) ? "guardado" : "actualizado", guardado.getId());
 
-        byte[] pdf = generarPdf(guardado);
+        byte[] pdf = TicketPdf.generar(guardado, solicitud.operacion());
         log.info("[TICKETS] PDF generado ({} bytes)", pdf.length);
 
         if (bucket.isBlank()) {
@@ -69,36 +58,5 @@ public class TicketService {
                 RequestBody.fromBytes(pdf));
         log.info("[TICKETS] PDF subido a S3 bucket={} clave={}", bucket, clave(guardado.getId()));
         return guardado;
-    }
-
-    private byte[] generarPdf(Evento evento) {
-        try (PDDocument doc = new PDDocument(); ByteArrayOutputStream salida = new ByteArrayOutputStream()) {
-            PDPage pagina = new PDPage();
-            doc.addPage(pagina);
-            try (PDPageContentStream cs = new PDPageContentStream(doc, pagina)) {
-                cs.beginText();
-                cs.newLineAtOffset(60, 720);
-                cs.setLeading(22);
-                cs.setFont(new PDType1Font(Standard14Fonts.FontName.HELVETICA_BOLD), 22);
-                cs.showText("Ticket del evento");
-                cs.newLine();
-                cs.newLine();
-                cs.setFont(new PDType1Font(Standard14Fonts.FontName.HELVETICA), 13);
-                for (String linea : List.of(
-                        "Evento N°: " + evento.getId(),
-                        "Nombre: " + evento.getNombre(),
-                        "Fecha: " + evento.getFecha(),
-                        "Precio: $" + evento.getPrecio(),
-                        "Generado: " + LocalDateTime.now().withNano(0))) {
-                    cs.showText(linea);
-                    cs.newLine();
-                }
-                cs.endText();
-            }
-            doc.save(salida);
-            return salida.toByteArray();
-        } catch (IOException e) {
-            throw new UncheckedIOException(e);
-        }
     }
 }
