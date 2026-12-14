@@ -288,17 +288,7 @@
             "ticket"
           ]
         },
-        "description": "Lee el PDF desde S3. Para abrirlo: Save response > Save to a file. Usa el token del cliente descargador (rol Tickets.Descargar).",
-        "auth": {
-          "type": "bearer",
-          "bearer": [
-            {
-              "key": "token",
-              "value": "{{accessTokenDescargador}}",
-              "type": "string"
-            }
-          ]
-        }
+        "description": "Lee el PDF desde S3. Para abrirlo: Save response > Save to a file."
       }
     },
     {
@@ -441,238 +431,7 @@
             "ticket"
           ]
         },
-        "description": "Debe ser un PDF distinto al del paso 04 (datos nuevos). Usa el token del cliente descargador (rol Tickets.Descargar).",
-        "auth": {
-          "type": "bearer",
-          "bearer": [
-            {
-              "key": "token",
-              "value": "{{accessTokenDescargador}}",
-              "type": "string"
-            }
-          ]
-        }
-      }
-    },
-    {
-      "name": "06r1 Descargador lista eventos (403)",
-      "event": [
-        {
-          "listen": "test",
-          "script": {
-            "type": "text/javascript",
-            "exec": [
-              "pm.test(\"Status 403 (token válido, sin el rol)\", () => pm.response.to.have.status(403));",
-              "pm.test(\"WWW-Authenticate: insufficient_scope\", () => pm.expect(pm.response.headers.get(\"WWW-Authenticate\") || \"\").to.include(\"insufficient_scope\"));"
-            ]
-          }
-        }
-      ],
-      "request": {
-        "method": "GET",
-        "header": [],
-        "url": {
-          "raw": "{{baseUrl}}/api/eventos",
-          "host": [
-            "{{baseUrl}}"
-          ],
-          "path": [
-            "api",
-            "eventos"
-          ]
-        },
-        "description": "Rol Tickets.Descargar: solo puede descargar tickets. Listar es del rol gestor.",
-        "auth": {
-          "type": "bearer",
-          "bearer": [
-            {
-              "key": "token",
-              "value": "{{accessTokenDescargador}}",
-              "type": "string"
-            }
-          ]
-        }
-      }
-    },
-    {
-      "name": "06r2 Descargador crea evento (403)",
-      "event": [
-        {
-          "listen": "test",
-          "script": {
-            "type": "text/javascript",
-            "exec": [
-              "pm.test(\"Status 403 (token válido, sin el rol)\", () => pm.response.to.have.status(403));",
-              "pm.test(\"WWW-Authenticate: insufficient_scope\", () => pm.expect(pm.response.headers.get(\"WWW-Authenticate\") || \"\").to.include(\"insufficient_scope\"));"
-            ]
-          }
-        }
-      ],
-      "request": {
-        "method": "POST",
-        "header": [
-          {
-            "key": "Content-Type",
-            "value": "application/json"
-          }
-        ],
-        "url": {
-          "raw": "{{baseUrl}}/api/eventos",
-          "host": [
-            "{{baseUrl}}"
-          ],
-          "path": [
-            "api",
-            "eventos"
-          ]
-        },
-        "description": "Crear eventos es del rol Eventos.Gestionar: no se publica nada en la cola.",
-        "body": {
-          "mode": "raw",
-          "raw": "{\n  \"nombre\": \"No debe crearse\",\n  \"fecha\": \"2026-12-15\",\n  \"precio\": 1000\n}",
-          "options": {
-            "raw": {
-              "language": "json"
-            }
-          }
-        },
-        "auth": {
-          "type": "bearer",
-          "bearer": [
-            {
-              "key": "token",
-              "value": "{{accessTokenDescargador}}",
-              "type": "string"
-            }
-          ]
-        }
-      }
-    },
-    {
-      "name": "06r3 Descargador compra (403)",
-      "event": [
-        {
-          "listen": "test",
-          "script": {
-            "type": "text/javascript",
-            "exec": [
-              "pm.test(\"Status 403 (token válido, sin el rol)\", () => pm.response.to.have.status(403));",
-              "pm.test(\"WWW-Authenticate: insufficient_scope\", () => pm.expect(pm.response.headers.get(\"WWW-Authenticate\") || \"\").to.include(\"insufficient_scope\"));"
-            ]
-          }
-        }
-      ],
-      "request": {
-        "method": "POST",
-        "header": [
-          {
-            "key": "Content-Type",
-            "value": "application/json"
-          }
-        ],
-        "url": {
-          "raw": "{{baseUrl}}/api/compras",
-          "host": [
-            "{{baseUrl}}"
-          ],
-          "path": [
-            "api",
-            "compras"
-          ]
-        },
-        "description": "Comprar es del rol gestor: no se publica ninguna boleta.",
-        "body": {
-          "mode": "raw",
-          "raw": "{\n  \"eventoId\": {{eventoId}},\n  \"cantidad\": 1\n}",
-          "options": {
-            "raw": {
-              "language": "json"
-            }
-          }
-        },
-        "auth": {
-          "type": "bearer",
-          "bearer": [
-            {
-              "key": "token",
-              "value": "{{accessTokenDescargador}}",
-              "type": "string"
-            }
-          ]
-        }
-      }
-    },
-    {
-      "name": "06r4 Descargador consume resúmenes (403)",
-      "event": [
-        {
-          "listen": "test",
-          "script": {
-            "type": "text/javascript",
-            "exec": [
-              "pm.test(\"Status 403 (token válido, sin el rol)\", () => pm.response.to.have.status(403));",
-              "pm.test(\"WWW-Authenticate: insufficient_scope\", () => pm.expect(pm.response.headers.get(\"WWW-Authenticate\") || \"\").to.include(\"insufficient_scope\"));"
-            ]
-          }
-        }
-      ],
-      "request": {
-        "method": "POST",
-        "header": [],
-        "url": {
-          "raw": "{{baseUrlConsumidor}}/api/resumenes/consumir",
-          "host": [
-            "{{baseUrlConsumidor}}"
-          ],
-          "path": [
-            "api",
-            "resumenes",
-            "consumir"
-          ]
-        },
-        "description": "Todas las rutas del consumidor son del rol gestor.",
-        "auth": {
-          "type": "bearer",
-          "bearer": [
-            {
-              "key": "token",
-              "value": "{{accessTokenDescargador}}",
-              "type": "string"
-            }
-          ]
-        }
-      }
-    },
-    {
-      "name": "06r5 Gestor descarga ticket (403)",
-      "event": [
-        {
-          "listen": "test",
-          "script": {
-            "type": "text/javascript",
-            "exec": [
-              "pm.test(\"Status 403 (token válido, sin el rol)\", () => pm.response.to.have.status(403));",
-              "pm.test(\"WWW-Authenticate: insufficient_scope\", () => pm.expect(pm.response.headers.get(\"WWW-Authenticate\") || \"\").to.include(\"insufficient_scope\"));"
-            ]
-          }
-        }
-      ],
-      "request": {
-        "method": "GET",
-        "header": [],
-        "url": {
-          "raw": "{{baseUrl}}/api/eventos/{{eventoId}}/ticket",
-          "host": [
-            "{{baseUrl}}"
-          ],
-          "path": [
-            "api",
-            "eventos",
-            "{{eventoId}}",
-            "ticket"
-          ]
-        },
-        "description": "Separación estricta: el rol Eventos.Gestionar no descarga tickets (token de la colección)."
+        "description": "Debe ser un PDF distinto al del paso 04 (datos nuevos)."
       }
     },
     {
@@ -1163,17 +922,7 @@
             "ticket"
           ]
         },
-        "description": "El PDF ya no existe: el DELETE lo borró de S3. Usa el token del cliente descargador (rol Tickets.Descargar).",
-        "auth": {
-          "type": "bearer",
-          "bearer": [
-            {
-              "key": "token",
-              "value": "{{accessTokenDescargador}}",
-              "type": "string"
-            }
-          ]
-        }
+        "description": "El PDF ya no existe: el DELETE lo borró de S3."
       }
     }
   ],
@@ -1228,15 +977,6 @@
     },
     {
       "key": "tokenExpira",
-      "value": ""
-    },
-    {
-      "key": "accessTokenDescargador",
-      "value": "",
-      "description": "Token del cliente descargador (rol Tickets.Descargar). Lo llena el pre-request."
-    },
-    {
-      "key": "tokenExpiraDescargador",
       "value": ""
     },
     {
@@ -1309,36 +1049,29 @@
       "script": {
         "type": "text/javascript",
         "exec": [
-          "// Feature 004: dos clientes de Azure (client credentials), un token por rol.",
-          "//  - accessToken            -> cliente gestor (clientId / clientSecret): rol Eventos.Gestionar (todas las rutas menos la descarga)",
-          "//  - accessTokenDescargador -> cliente descargador (clientIdDescargador / clientSecretDescargador): rol Tickets.Descargar",
-          "// Cada token se reutiliza hasta 60 s antes de expirar.",
-          "function obtener(idVar, secretoVar, tokenVar, expiraVar) {",
-          "  const expira = Number(pm.collectionVariables.get(expiraVar) || 0);",
-          "  if (pm.collectionVariables.get(tokenVar) && Date.now() < expira) return;",
-          "  if (!pm.variables.get(idVar) || !pm.variables.get(secretoVar)) {",
-          "    console.warn(`Faltan ${idVar}/${secretoVar}: complétalas en postman_env_Exp2.local.json`);",
-          "    return;",
-          "  }",
-          "  pm.sendRequest({",
-          "    url: pm.variables.get(\"tokenUrl\"),",
-          "    method: \"POST\",",
-          "    header: { \"Content-Type\": \"application/x-www-form-urlencoded\" },",
-          "    body: { mode: \"urlencoded\", urlencoded: [",
-          "      { key: \"grant_type\", value: \"client_credentials\" },",
-          "      { key: \"client_id\", value: pm.variables.get(idVar) },",
-          "      { key: \"client_secret\", value: pm.variables.get(secretoVar) },",
-          "      { key: \"scope\", value: pm.variables.get(\"scope\") }",
-          "    ]}",
-          "  }, (err, res) => {",
-          "    if (err || res.code !== 200) { console.error(`Error al obtener ${tokenVar}`, err || res.text()); return; }",
-          "    const t = res.json();",
-          "    pm.collectionVariables.set(tokenVar, t.access_token);",
-          "    pm.collectionVariables.set(expiraVar, Date.now() + (t.expires_in - 60) * 1000);",
-          "  });",
+          "// Obtiene un access token de Azure (client credentials) y lo reutiliza hasta que expira",
+          "const expira = Number(pm.collectionVariables.get(\"tokenExpira\") || 0);",
+          "if (pm.collectionVariables.get(\"accessToken\") && Date.now() < expira) return;",
+          "if (!pm.variables.get(\"clientSecret\")) {",
+          "  console.warn(\"Falta la variable clientSecret: importa postman_env_Exp2.local.json\");",
+          "  return;",
           "}",
-          "obtener(\"clientId\", \"clientSecret\", \"accessToken\", \"tokenExpira\");",
-          "obtener(\"clientIdDescargador\", \"clientSecretDescargador\", \"accessTokenDescargador\", \"tokenExpiraDescargador\");"
+          "pm.sendRequest({",
+          "  url: pm.variables.get(\"tokenUrl\"),",
+          "  method: \"POST\",",
+          "  header: { \"Content-Type\": \"application/x-www-form-urlencoded\" },",
+          "  body: { mode: \"urlencoded\", urlencoded: [",
+          "    { key: \"grant_type\", value: \"client_credentials\" },",
+          "    { key: \"client_id\", value: pm.variables.get(\"clientId\") },",
+          "    { key: \"client_secret\", value: pm.variables.get(\"clientSecret\") },",
+          "    { key: \"scope\", value: pm.variables.get(\"scope\") }",
+          "  ]}",
+          "}, (err, res) => {",
+          "  if (err || res.code !== 200) { console.error(\"Error al obtener token\", err || res.text()); return; }",
+          "  const t = res.json();",
+          "  pm.collectionVariables.set(\"accessToken\", t.access_token);",
+          "  pm.collectionVariables.set(\"tokenExpira\", Date.now() + (t.expires_in - 60) * 1000);",
+          "});"
         ]
       }
     }

@@ -94,18 +94,8 @@ abstract class JwtTestSupport {
         }
     }
 
-    /** Token válido con el rol gestor (Eventos.Gestionar): el que usa el cliente principal. */
     static String tokenValido() {
-        return tokenConRoles(SecurityConfig.ROL_GESTOR);
-    }
-
-    /** Token válido con los app roles indicados en el claim "roles" (sin argumentos: sin roles). */
-    static String tokenConRoles(String... roles) {
-        JWTClaimsSet.Builder claims = claimsValidos();
-        if (roles.length > 0) {
-            claims.claim("roles", java.util.List.of(roles));
-        }
-        return token(claims.build(), CLAVE);
+        return token(claimsValidos().build(), CLAVE);
     }
 
     static String bearer(String token) {

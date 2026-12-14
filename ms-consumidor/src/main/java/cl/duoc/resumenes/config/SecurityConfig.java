@@ -13,13 +13,8 @@ import org.springframework.security.web.SecurityFilterChain;
 @Configuration
 public class SecurityConfig {
 
-    /** App roles de Azure (claim "roles"); Spring los recibe como ROLE_<valor> (application.properties). */
-    public static final String ROL_GESTOR = "Eventos.Gestionar";
-    public static final String ROL_DESCARGA = "Tickets.Descargar";
-
     /**
-     * Resource Server: toda petición exige un JWT válido del IDaaS (firma, emisor, audiencia y vigencia)
-     * y además el rol que corresponde a la ruta: sin él responde 403.
+     * Resource Server: toda petición exige un JWT válido del IDaaS (firma, emisor, audiencia y vigencia).
      * Emisor y audiencia vienen de application.properties; el decoder lo crea el auto-config de Spring Boot.
      */
     @Bean
@@ -28,8 +23,7 @@ public class SecurityConfig {
                 .authorizeHttpRequests(a -> a
                         // El dispatch interno a /error (400/404/502 con token válido) debe conservar su cuerpo
                         .dispatcherTypeMatchers(DispatcherType.ERROR).permitAll()
-                        // El consumidor no descarga tickets: todas sus rutas son del rol gestor
-                        .anyRequest().hasRole(ROL_GESTOR))
+                        .anyRequest().authenticated())
                 .oauth2ResourceServer(o -> o.jwt(Customizer.withDefaults()))
                 // API sin navegador: sin sesión ni CSRF
                 .sessionManagement(s -> s.sessionCreationPolicy(SessionCreationPolicy.STATELESS))
