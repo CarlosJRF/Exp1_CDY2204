@@ -1,7 +1,7 @@
 {
   "info": {
     "name": "Eventos API - Exp3 RabbitMQ (topología, colas, DLQ y monitoreo)",
-    "description": "Pruebas de RabbitMQ desde Postman. Ejecutar en orden con el Collection Runner o request por request mirando la consola (http://100.61.249.100:15672).\n\n1) Conexión con la API de gestión. 2) Crea/verifica el exchange compras.exchange, la cola resumenes-compra (con su DLX) y el binding compra.resumen, verifica la cola de tickets, el dlx.exchange y las dos DLQ, y muestra el error al redeclararlos con otro tipo. 3) Compra por el API Gateway, revisa el mensaje en la cola sin consumirlo y lo consume. 4) Publica boletas a mano (válida, repetida, inválida, incompleta, routing key equivocada); las inválidas terminan en resumenes-compra.dlq. 5) Consultas y estadísticas. 6) Simulación de errores: publica solicitudes de ticket inválidas y las audita en tickets-evento.dlq (header x-death). 7) Limpieza.\n\nRequisitos: environment local 'Eventos Exp2 - local (secreto)' con clientSecret (Azure) y rabbitPassword (valor del secret RABBITMQ_PASSWORD). Las rutas de eventos, compras y resúmenes usan OAuth 2.0 (token de Azure pedido por el pre-request de la colección); las de RabbitMQ usan Basic Auth con rabbitUser/rabbitPassword.",
+    "description": "Pruebas de RabbitMQ desde Postman. Ejecutar en orden con el Collection Runner o request por request mirando la consola (http://100.61.249.100:15672).\n\n1) Conexión con la API de gestión. 2) Crea/verifica el exchange compras.exchange, la cola resumenes-compra (con su DLX) y el binding compra.resumen, verifica la cola de tickets, el dlx.exchange y las dos DLQ, y muestra el error al redeclararlos con otro tipo. 3) Compra por el API Gateway, revisa el mensaje en la cola sin consumirlo y lo consume. 4) Publica boletas a mano (válida, repetida, inválida, incompleta, routing key equivocada); las inválidas terminan en resumenes-compra.dlq. 5) Consultas y estadísticas. 6) Acumulación en la cola: el listener espera 5 s antes de procesar, así se ve Ready/Unacked. 7) Simulación de errores: publica solicitudes de ticket inválidas y las audita en tickets-evento.dlq (header x-death). 8) Limpieza.\n\nRequisitos: environment local 'Eventos Exp2 - local (secreto)' con clientSecret (Azure) y rabbitPassword (valor del secret RABBITMQ_PASSWORD). Las rutas de eventos, compras y resúmenes usan OAuth 2.0 (token de Azure pedido por el pre-request de la colección); las de RabbitMQ usan Basic Auth con rabbitUser/rabbitPassword.",
     "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
   },
   "auth": {
@@ -832,12 +832,12 @@
               "script": {
                 "type": "text/javascript",
                 "exec": [
-                  "// Busca el evento por su nombre único; si el consumidor aún no lo procesa, repite (máximo 10 veces)",
+                  "// Busca el evento por su nombre único; si el consumidor aún no lo procesa, repite (máximo 15 veces)",
                   "pm.test(\"Status 200\", () => pm.response.to.have.status(200));",
                   "const nombre = pm.collectionVariables.get(\"nombreEvento\");",
                   "const evento = pm.response.json().find(e => e.nombre === nombre);",
                   "const intentos = Number(pm.collectionVariables.get(\"intentos\") || 0);",
-                  "if (!evento && intentos < 10) {",
+                  "if (!evento && intentos < 15) {",
                   "  pm.collectionVariables.set(\"intentos\", intentos + 1);",
                   "  pm.execution.setNextRequest(pm.info.requestName);",
                   "} else {",
@@ -2021,17 +2021,341 @@
       ]
     },
     {
-      "name": "6 Simulación de errores → DLQ (tickets)",
-      "description": "Postman publica a mano solicitudes de ticket inválidas en eventos.exchange (sin pasar por la validación del productor). El listener del consumidor las rechaza sin reencolar y RabbitMQ las deriva por dlx.exchange a tickets-evento.dlq. Mirar en paralelo: docker compose logs -f consumidor (línea \"[TICKETS] RECHAZADO → DLQ\") y la consola (Queues > tickets-evento.dlq).",
+      "name": "6 Acumulación en la cola (demora del listener)",
+      "description": "El listener del consumidor espera 5 s (TICKETS_DEMORA_MS) antes de procesar cada solicitud y toma una a la vez (prefetch 1). Al publicar 3 seguidas se ve en la consola (Queues > tickets-evento) 1 mensaje Unacked y el resto Ready, que bajan cada ~5 s hasta 0. La API de gestión refresca sus contadores cada ~5 s; la consola web los muestra en vivo. Logs: '[TICKETS] Procesando en 5.0 s'.",
       "item": [
         {
-          "name": "6.1 Vaciar tickets-evento.dlq (inicio de la demo)",
+          "name": "6.1 Publicar solicitud CREAR #1",
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.collectionVariables.set(\"nombreLote1\", \"Lote 1 \" + Date.now());",
+                  "pm.collectionVariables.set(\"intentos\", 0);"
+                ]
+              }
+            },
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Status 202 (queda en tickets-evento)\", () => pm.response.to.have.status(202));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/eventos",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "eventos"
+              ]
+            },
+            "description": "Se envían 3 solicitudes seguidas: el listener toma una (Unacked) y las demás esperan en Ready.",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"nombre\": \"{{nombreLote1}}\",\n  \"fecha\": \"2026-12-30\",\n  \"precio\": 15000\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          }
+        },
+        {
+          "name": "6.2 Publicar solicitud CREAR #2",
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.collectionVariables.set(\"nombreLote2\", \"Lote 2 \" + Date.now());",
+                  "pm.collectionVariables.set(\"intentos\", 0);"
+                ]
+              }
+            },
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Status 202 (queda en tickets-evento)\", () => pm.response.to.have.status(202));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/eventos",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "eventos"
+              ]
+            },
+            "description": "Se envían 3 solicitudes seguidas: el listener toma una (Unacked) y las demás esperan en Ready.",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"nombre\": \"{{nombreLote2}}\",\n  \"fecha\": \"2026-12-30\",\n  \"precio\": 15000\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          }
+        },
+        {
+          "name": "6.3 Publicar solicitud CREAR #3",
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.collectionVariables.set(\"nombreLote3\", \"Lote 3 \" + Date.now());",
+                  "pm.collectionVariables.set(\"intentos\", 0);"
+                ]
+              }
+            },
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Status 202 (queda en tickets-evento)\", () => pm.response.to.have.status(202));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/eventos",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "eventos"
+              ]
+            },
+            "description": "Se envían 3 solicitudes seguidas: el listener toma una (Unacked) y las demás esperan en Ready.",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"nombre\": \"{{nombreLote3}}\",\n  \"fecha\": \"2026-12-30\",\n  \"precio\": 15000\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          }
+        },
+        {
+          "name": "6.4 Ver la cola acumulada (Ready / Unacked)",
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "// Da tiempo a que la API de gestión refresque los contadores",
+                  "setTimeout(() => {}, 1000);"
+                ]
+              }
+            },
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Status 200\", () => pm.response.to.have.status(200));",
+                  "const q = pm.response.json();",
+                  "console.log(`tickets-evento: total=${q.messages} ready=${q.messages_ready} unacked=${q.messages_unacknowledged}`);",
+                  "pm.test(\"Hay solicitudes pendientes en la cola\", () => pm.expect(q.messages).to.be.at.least(1));",
+                  "pm.test(\"El listener procesa de a una (prefetch 1)\", () => pm.expect(q.messages_unacknowledged).to.be.at.most(1));",
+                  "pm.collectionVariables.set(\"intentos\", 0);"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{rabbitApi}}/queues/%2F/{{colaTickets}}",
+              "host": [
+                "{{rabbitApi}}"
+              ],
+              "path": [
+                "queues",
+                "%2F",
+                "{{colaTickets}}"
+              ]
+            },
+            "description": "Contadores de la cola: messages_ready (esperando) y messages_unacknowledged (en proceso).",
+            "auth": {
+              "type": "basic",
+              "basic": [
+                {
+                  "key": "username",
+                  "value": "{{rabbitUser}}",
+                  "type": "string"
+                },
+                {
+                  "key": "password",
+                  "value": "{{rabbitPassword}}",
+                  "type": "string"
+                }
+              ]
+            }
+          }
+        },
+        {
+          "name": "6.5 Esperar a que la cola se vacíe",
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "setTimeout(() => {}, 2000);"
+                ]
+              }
+            },
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Status 200\", () => pm.response.to.have.status(200));",
+                  "const q = pm.response.json();",
+                  "console.log(`tickets-evento: ready=${q.messages_ready} unacked=${q.messages_unacknowledged}`);",
+                  "const intentos = Number(pm.collectionVariables.get(\"intentos\") || 0);",
+                  "if (q.messages > 0 && intentos < 15) {",
+                  "  pm.collectionVariables.set(\"intentos\", intentos + 1);",
+                  "  pm.execution.setNextRequest(pm.info.requestName);",
+                  "} else {",
+                  "  pm.collectionVariables.set(\"intentos\", 0);",
+                  "  pm.test(\"El listener procesó todas las solicitudes\", () => pm.expect(q.messages).to.eql(0));",
+                  "}"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{rabbitApi}}/queues/%2F/{{colaTickets}}",
+              "host": [
+                "{{rabbitApi}}"
+              ],
+              "path": [
+                "queues",
+                "%2F",
+                "{{colaTickets}}"
+              ]
+            },
+            "description": "Reintenta cada 2 s (máximo 15 veces) hasta que tickets-evento quede en 0.",
+            "auth": {
+              "type": "basic",
+              "basic": [
+                {
+                  "key": "username",
+                  "value": "{{rabbitUser}}",
+                  "type": "string"
+                },
+                {
+                  "key": "password",
+                  "value": "{{rabbitPassword}}",
+                  "type": "string"
+                }
+              ]
+            }
+          }
+        },
+        {
+          "name": "6.6 Los 3 eventos quedaron registrados",
           "event": [
             {
               "listen": "test",
               "script": {
                 "type": "text/javascript",
                 "exec": [
+                  "pm.test(\"Status 200\", () => pm.response.to.have.status(200));",
+                  "const nombres = pm.response.json().map(e => e.nombre);",
+                  "[1, 2, 3].forEach(n => {",
+                  "  const nombre = pm.collectionVariables.get(`nombreLote${n}`);",
+                  "  pm.test(`\"${nombre}\" registrado`, () => pm.expect(nombres).to.include(nombre));",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/api/eventos",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "eventos"
+              ]
+            },
+            "description": "Quedan en la BD (se borran con el próximo deploy)."
+          }
+        }
+      ]
+    },
+    {
+      "name": "7 Simulación de errores → DLQ (tickets)",
+      "description": "Postman publica a mano solicitudes de ticket inválidas en eventos.exchange (sin pasar por la validación del productor). El listener del consumidor las rechaza sin reencolar y RabbitMQ las deriva por dlx.exchange a tickets-evento.dlq. Mirar en paralelo: docker compose logs -f consumidor (línea \"[TICKETS] RECHAZADO → DLQ\") y la consola (Queues > tickets-evento.dlq).",
+      "item": [
+        {
+          "name": "7.1 Vaciar tickets-evento.dlq (inicio de la demo)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.collectionVariables.set(\"intentos\", 0);",
                   "pm.test(\"Status 204\", () => pm.response.to.have.status(204));"
                 ]
               }
@@ -2071,7 +2395,7 @@
           }
         },
         {
-          "name": "6.2 Error 1: texto que no es JSON",
+          "name": "7.2 Error 1: texto que no es JSON",
           "event": [
             {
               "listen": "test",
@@ -2131,7 +2455,7 @@
           }
         },
         {
-          "name": "6.3 Error 2: solicitud sin nombre",
+          "name": "7.3 Error 2: solicitud sin nombre",
           "event": [
             {
               "listen": "test",
@@ -2191,7 +2515,7 @@
           }
         },
         {
-          "name": "6.4 Error 3: precio negativo",
+          "name": "7.4 Error 3: precio negativo",
           "event": [
             {
               "listen": "test",
@@ -2251,7 +2575,7 @@
           }
         },
         {
-          "name": "6.5 Error 4: actualizar un evento inexistente",
+          "name": "7.5 Error 4: actualizar un evento inexistente",
           "event": [
             {
               "listen": "test",
@@ -2311,7 +2635,7 @@
           }
         },
         {
-          "name": "6.6 Error 5: nombre con emoji (falla el PDF)",
+          "name": "7.6 Error 5: nombre con emoji (falla el PDF)",
           "event": [
             {
               "listen": "test",
@@ -2371,14 +2695,14 @@
           }
         },
         {
-          "name": "6.7 Auditar tickets-evento.dlq",
+          "name": "7.7 Auditar tickets-evento.dlq",
           "event": [
             {
               "listen": "prerequest",
               "script": {
                 "type": "text/javascript",
                 "exec": [
-                  "// Da tiempo al listener para procesar los 5 mensajes",
+                  "// Cada mensaje tarda ~5 s en procesarse (demora del listener): espera 2 s entre intentos",
                   "setTimeout(() => {}, 2000);"
                 ]
               }
@@ -2390,15 +2714,23 @@
                 "exec": [
                   "pm.test(\"Status 200\", () => pm.response.to.have.status(200));",
                   "const msgs = pm.response.json();",
-                  "pm.test(\"Los 5 mensajes fallidos están en la DLQ\", () => pm.expect(msgs.length).to.eql(5));",
-                  "msgs.forEach((m, i) => {",
-                  "  const d = (m.properties.headers || {})[\"x-death\"][0];",
-                  "  console.log(`DLQ #${i + 1}: reason=${d.reason} queue=${d.queue} count=${d.count} time=${d.time} payload=${m.payload}`);",
-                  "  pm.test(`Mensaje ${i + 1} rechazado desde tickets-evento`, () => {",
-                  "    pm.expect(d.reason).to.eql(\"rejected\");",
-                  "    pm.expect(d.queue).to.eql(pm.collectionVariables.get(\"colaTickets\"));",
+                  "const intentos = Number(pm.collectionVariables.get(\"intentos\") || 0);",
+                  "if (msgs.length < 5 && intentos < 20) {",
+                  "  // El listener aún procesa (5 s por mensaje): vuelve a leer la DLQ (máximo 20 veces)",
+                  "  pm.collectionVariables.set(\"intentos\", intentos + 1);",
+                  "  pm.execution.setNextRequest(pm.info.requestName);",
+                  "} else {",
+                  "  pm.collectionVariables.set(\"intentos\", 0);",
+                  "  pm.test(\"Los 5 mensajes fallidos están en la DLQ\", () => pm.expect(msgs.length).to.eql(5));",
+                  "  msgs.forEach((m, i) => {",
+                  "    const d = (m.properties.headers || {})[\"x-death\"][0];",
+                  "    console.log(`DLQ #${i + 1}: reason=${d.reason} queue=${d.queue} count=${d.count} time=${d.time} payload=${m.payload}`);",
+                  "    pm.test(`Mensaje ${i + 1} rechazado desde tickets-evento`, () => {",
+                  "      pm.expect(d.reason).to.eql(\"rejected\");",
+                  "      pm.expect(d.queue).to.eql(pm.collectionVariables.get(\"colaTickets\"));",
+                  "    });",
                   "  });",
-                  "});"
+                  "}"
                 ]
               }
             }
@@ -2451,7 +2783,7 @@
           }
         },
         {
-          "name": "6.8 Ningún evento fallido quedó en la BD",
+          "name": "7.8 Ningún evento fallido quedó en la BD",
           "event": [
             {
               "listen": "test",
@@ -2483,7 +2815,7 @@
           }
         },
         {
-          "name": "6.9 Estadísticas de tickets-evento.dlq",
+          "name": "7.9 Estadísticas de tickets-evento.dlq",
           "event": [
             {
               "listen": "test",
@@ -2534,11 +2866,11 @@
       ]
     },
     {
-      "name": "7 Limpieza",
+      "name": "8 Limpieza",
       "description": "Borra el evento creado (los resúmenes quedan en la BD eventos; las DLQ conservan sus mensajes).",
       "item": [
         {
-          "name": "7.1 Eliminar evento",
+          "name": "8.1 Eliminar evento",
           "event": [
             {
               "listen": "test",
@@ -2678,6 +3010,18 @@
     {
       "key": "intentos",
       "value": "0"
+    },
+    {
+      "key": "nombreLote1",
+      "value": ""
+    },
+    {
+      "key": "nombreLote2",
+      "value": ""
+    },
+    {
+      "key": "nombreLote3",
+      "value": ""
     }
   ]
 }

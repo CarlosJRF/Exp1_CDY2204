@@ -75,6 +75,12 @@
 - [ ] T031 Commit y push a `development`; tras la validación, merge a `main` y validación en la EC2 por API Gateway (quickstart §6) con los logs por SSH
 - [ ] T032 [P] `Guia_Exp3_CDY2204.odt` (local, ignorada): sección de tickets por cola, DLQ, errores simulados y lectura de logs
 
+## Phase 9: Refinamiento — demora visible del listener (2026-12-14)
+
+- [X] T033 `ms-consumidor/.../listener/TicketListener.java`: esperar `app.tickets.demora-ms` (`TICKETS_DEMORA_MS`, default 5000) antes de procesar, fuera de la transacción, con log `[TICKETS] Procesando en N s`; `InterruptedException` restaura el flag y rechaza a la DLQ
+- [X] T034 `postman_collection_RabbitMQ.json`: carpeta "6 Acumulación en la cola" (3 solicitudes seguidas, Ready/Unacked, espera hasta 0, eventos registrados); errores → 7 (7.7 con reintentos hasta 5 mensajes), limpieza → 8; esperas de las 3 colecciones hasta 15 intentos
+- [X] T035 `README.md`, `CLAUDE.md`, `research.md` (R4) con la demora
+
 ## Dependencies & Execution Order
 
 - Phase 1 → Phase 2 → US1 → US2 → US3 → US4 → US5 → Polish.

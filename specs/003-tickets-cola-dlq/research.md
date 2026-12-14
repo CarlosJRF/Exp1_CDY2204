@@ -33,6 +33,10 @@
 - **Rationale**: elegido por el usuario. `default-requeue-rejected=false` garantiza que ninguna excepción
   inesperada cause un bucle de reentregas. Sin reintentos (`retry.enabled` queda en false, default).
 - **Alternatives**: `basicGet` bajo demanda (descartado por el usuario).
+- **Refinamiento (2026-12-14)**: tras compararlo con el ejemplo del curso (`msrabbitmq`), el listener espera
+  `app.tickets.demora-ms` (default 5000, `TICKETS_DEMORA_MS`) antes de procesar, fuera de la transacción, para que
+  en la consola se vea el mensaje Unacked y los demás acumulados en Ready. Se descartaron los endpoints para
+  pausar/reanudar el listener, el ack manual y el error forzado por contenido.
 
 ## R5. Transacción BD + PDF + S3
 - **Decision**: `TicketService.procesar(SolicitudTicket)` con `@Transactional`: `saveAndFlush` (obtiene el id) →

@@ -82,12 +82,12 @@
               "script": {
                 "type": "text/javascript",
                 "exec": [
-                  "// Busca el evento por su nombre único; si el consumidor aún no lo procesa, repite (máximo 10 veces)",
+                  "// Busca el evento por su nombre único; si el consumidor aún no lo procesa, repite (máximo 15 veces)",
                   "pm.test(\"Status 200\", () => pm.response.to.have.status(200));",
                   "const nombre = pm.collectionVariables.get(\"nombreEvento\");",
                   "const evento = pm.response.json().find(e => e.nombre === nombre);",
                   "const intentos = Number(pm.collectionVariables.get(\"intentos\") || 0);",
-                  "if (!evento && intentos < 10) {",
+                  "if (!evento && intentos < 15) {",
                   "  pm.collectionVariables.set(\"intentos\", intentos + 1);",
                   "  pm.execution.setNextRequest(pm.info.requestName);",
                   "} else {",
@@ -272,12 +272,12 @@
               "script": {
                 "type": "text/javascript",
                 "exec": [
-                  "// Repite hasta que el consumidor aplique la actualización (máximo 10 veces)",
+                  "// Repite hasta que el consumidor aplique la actualización (máximo 15 veces)",
                   "pm.test(\"Status 200\", () => pm.response.to.have.status(200));",
                   "const esperado = pm.collectionVariables.get(\"nombreEvento\") + \" - Nueva fecha\";",
                   "const listo = pm.response.json().nombre === esperado;",
                   "const intentos = Number(pm.collectionVariables.get(\"intentos\") || 0);",
-                  "if (!listo && intentos < 10) {",
+                  "if (!listo && intentos < 15) {",
                   "  pm.collectionVariables.set(\"intentos\", intentos + 1);",
                   "  pm.execution.setNextRequest(pm.info.requestName);",
                   "} else {",

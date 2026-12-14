@@ -81,6 +81,11 @@ Body: `{"eventoId":1,"cantidad":2}` (`cantidad` ≥ 1). Respuesta 202 (la boleta
 procesa en **una transacción**: CREAR guarda el evento (ACTUALIZAR lo busca y lo modifica), genera el PDF con PDFBox y
 lo sube a S3 (`evento{id}/ticket.pdf`). Si todo sale bien el mensaje se confirma (*ack*).
 
+Para la demo, el listener **espera 5 s antes de procesar** cada solicitud (`TICKETS_DEMORA_MS`, 0 la desactiva) y
+toma una a la vez (`prefetch=1`): en la consola (*Queues > tickets-evento*) se ve 1 mensaje **Unacked** y los demás
+acumulados en **Ready**, que van bajando cada ~5 s. La carpeta *6 Acumulación en la cola* de la colección de RabbitMQ
+lo demuestra con 3 solicitudes seguidas.
+
 Si algo falla (JSON malformado, faltan datos, precio negativo, evento inexistente, error del PDF, S3 caído o
 `S3_BUCKET` vacío) la BD se revierte y el mensaje se **rechaza sin reencolar**: RabbitMQ lo deriva a
 `tickets-evento.dlq`. No hay reintentos.
@@ -157,6 +162,7 @@ En la EC2: `cd ~/eventos && sudo docker compose logs -f productor consumidor`.
 ```
 productor  | [TICKETS] Solicitud CREAR publicada en tickets-evento: eventoId=null, nombre=Concierto Rock
 consumidor | [TICKETS] Solicitud recibida de tickets-evento: {"operacion":"CREAR",...}
+consumidor | [TICKETS] Procesando en 5.0 s (mensaje Unacked en la consola)
 consumidor | [TICKETS] Evento guardado en BD id=1 (se confirma al terminar)
 consumidor | [TICKETS] PDF generado (964 bytes)
 consumidor | [TICKETS] PDF subido a S3 bucket=... clave=evento1/ticket.pdf
@@ -169,6 +175,7 @@ consumidor | [TICKETS] RECHAZADO → DLQ tickets-evento.dlq: solicitud inválida
 | `RABBITMQ_HOST`, `RABBITMQ_PORT` | Broker (compose usa `rabbitmq:5672`) | `localhost` / `5672` |
 | `RABBITMQ_USER`, `RABBITMQ_PASSWORD` | Credenciales del broker | `eventos` / `eventos` en compose |
 | `S3_BUCKET`, `AWS_REGION` | Bucket y región de S3 (productor: descarga/borrado; consumidor: subida) | vacío / `us-east-1` |
+| `TICKETS_DEMORA_MS` | Demora del listener antes de procesar cada solicitud (demo de Ready/Unacked) | `5000` |
 
 ## Pruebas con Postman
 
@@ -192,7 +199,8 @@ consumidor | [TICKETS] RECHAZADO → DLQ tickets-evento.dlq: solicitud inválida
   (`rabbitApi` = `http://100.61.249.100:15672/api`, Basic Auth `rabbitUser`/`rabbitPassword`) para crear y verificar
   exchanges, colas, bindings, el `dlx.exchange` y las DLQ, mirar mensajes sin consumirlos y publicar boletas a mano
   (válida, repetida, inválida → `resumenes-compra.dlq`, routing key equivocada), y el API Gateway para crear eventos,
-  comprar y consumir. La carpeta **6 Simulación de errores → DLQ** publica 5 solicitudes de ticket inválidas (texto que
+  comprar y consumir. La carpeta **6 Acumulación en la cola** publica 3 solicitudes seguidas y muestra Ready/Unacked
+  hasta que la cola se vacía; la carpeta **7 Simulación de errores → DLQ** publica 5 solicitudes de ticket inválidas (texto que
   no es JSON, sin nombre, precio negativo, actualizar un evento inexistente, nombre con emoji que hace fallar el PDF),
   audita `tickets-evento.dlq` (header `x-death`) y comprueba que ningún evento fallido quedó en la BD.
   `rabbitPassword` (valor del secret `RABBITMQ_PASSWORD`) va en `postman_env_Exp2.local.json`, nunca en la colección.
